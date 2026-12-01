@@ -1,0 +1,168 @@
+"use client"
+
+import { useState } from "react"
+import { Truck, PackageCheck, Copy, Check, RefreshCw } from "lucide-react"
+import type { Order } from "@/lib/orders"
+
+function formatCurrency(n: number) {
+  return new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", minimumFractionDigits: 0 }).format(n)
+}
+
+type TrackLatest = { status: string; reason?: string; at?: string } | null
+
+/**
+ * GIG delivery panel on the admin order detail. Lets an admin book the shipment
+ * (after topping up the GIG wallet) and view the waybill + live tracking.
+ */
+export function AdminGigDelivery({ order, onChanged }: { order: Order; onChanged: () => void }) {
+  const delivery = order.shippingAddress.delivery
+  const [booking, setBooking] = useState(false)
+  const [notice, setNotice] = useState<{ kind: "error" | "ok"; message: string } | null>(null)
+  const [copied, setCopied] = useState(false)
+  const [tracking, setTracking] = useState(false)
+  const [latest, setLatest] = useState<TrackLatest>(null)
+
+  // Nothing to show for legacy orders without a delivery snapshot.
+  if (!delivery) return null
+
+  // Manual (Oyo) orders are arranged by hand — no GIG action.
+  if (delivery.provider !== "gig") {
+    return (
+      <div className="border border-border p-5 space-y-2">
+        <h2 className="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.15em]">
+          <Truck className="size-3.5" /> Delivery
+        </h2>
+        <p className="text-sm font-light text-muted-foreground">
+          Manual delivery (Oyo) — arrange with the customer directly.
+        </p>
+      </div>
+    )
+  }
+
+  const waybill = delivery.waybill
+  const paid = order.paymentStatus === "paid"
+
+  async function book() {
+    setBooking(true)
+    setNotice(null)
+    try {
+      const res = await fetch("/api/admin/gig/book", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reference: order.reference }),
+      })
+      const data = await res.json()
+      if (res.ok && data.ok) {
+        setNotice({
+          kind: "ok",
+          message: data.alreadyBooked ? `Already booked. Waybill ${data.waybill}.` : `Booked. Waybill ${data.waybill}.`,
+        })
+        onChanged()
+      } else {
+        setNotice({ kind: "error", message: data.error ?? "Booking failed." })
+      }
+    } catch {
+      setNotice({ kind: "error", message: "Network error. Please try again." })
+    } finally {
+      setBooking(false)
+    }
+  }
+
+  async function refreshTracking() {
+    if (!waybill) return
+    setTracking(true)
+    try {
+      const res = await fetch(`/api/admin/gig/track?waybill=${encodeURIComponent(waybill)}`)
+      const data = await res.json()
+      if (res.ok) setLatest(data.latest ?? null)
+      else setNotice({ kind: "error", message: data.error ?? "Could not fetch tracking." })
+    } catch {
+      setNotice({ kind: "error", message: "Could not fetch tracking." })
+    } finally {
+      setTracking(false)
+    }
+  }
+
+  function copyWaybill() {
+    if (!waybill) return
+    navigator.clipboard.writeText(waybill)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1800)
+  }
+
+  return (
+    <div className="border border-border p-5 space-y-3">
+      <h2 className="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.15em]">
+        <Truck className="size-3.5" /> GIG Delivery
+      </h2>
+
+      <div className="space-y-1 text-xs font-light text-muted-foreground">
+        <p className="text-sm font-medium text-foreground">
+          Terminal Pickup — {delivery.serviceCentreName ?? "GIG terminal"}
+        </p>
+        {delivery.address && <p>{delivery.address}</p>}
+        {delivery.stationName && <p>Station: {delivery.stationName}</p>}
+        <p>Fee charged: {formatCurrency(order.shippingCost)}</p>
+      </div>
+
+      {waybill ? (
+        <div className="space-y-2 border-t border-border pt-3">
+          <div className="flex items-center gap-2">
+            <PackageCheck className="size-4 text-success" />
+            <button
+              type="button"
+              onClick={copyWaybill}
+              className="flex items-center gap-1.5 font-mono text-sm text-foreground hover:text-gold"
+              aria-label={`Copy waybill ${waybill}`}
+            >
+              {waybill}
+              {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={refreshTracking}
+            disabled={tracking}
+            className="flex items-center gap-1.5 text-xs text-gold hover:underline disabled:opacity-50"
+          >
+            <RefreshCw className={tracking ? "size-3.5 animate-spin" : "size-3.5"} />
+            {tracking ? "Checking…" : "Refresh tracking"}
+          </button>
+          {latest && (
+            <p className="text-xs font-light text-muted-foreground">
+              Latest: <span className="font-medium text-foreground">{latest.reason ?? latest.status}</span>
+              {latest.at ? ` · ${latest.at}` : ""}
+            </p>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-2 border-t border-border pt-3">
+          <p className="text-xs font-light text-muted-foreground">
+            Top up the GIG wallet first — booking debits it.
+          </p>
+          <button
+            type="button"
+            onClick={book}
+            disabled={booking || !paid}
+            className="w-full border border-gold bg-lavender px-4 py-2 text-xs font-medium uppercase tracking-[0.12em] text-gold disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {booking ? "Booking…" : paid ? "Book with GIG" : "Book after payment"}
+          </button>
+        </div>
+      )}
+
+      {notice && (
+        <p
+          role={notice.kind === "error" ? "alert" : "status"}
+          className={
+            notice.kind === "error"
+              ? "border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+              : "border border-success/30 bg-success/5 px-3 py-2 text-xs text-success"
+          }
+        >
+          {notice.message}
+        </p>
+      )}
+    </div>
+  )
+}

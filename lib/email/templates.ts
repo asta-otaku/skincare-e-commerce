@@ -320,6 +320,8 @@ export function orderShippedHtml(opts: {
   name: string
   reference: string
   items?: OrderEmailItem[]
+  waybill?: string
+  pickupTerminal?: string
 }): string {
   const previewItems = (opts.items ?? []).slice(0, 3)
   const itemStrip =
@@ -327,6 +329,14 @@ export function orderShippedHtml(opts: {
       ? `<p style="margin:20px 0 8px;font-family:system-ui,-apple-system,sans-serif;font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:${BRAND.ink};font-weight:700;">In this parcel</p>
          <table width="100%" cellpadding="0" cellspacing="0" role="presentation">${productRows(previewItems)}</table>`
       : ""
+
+  const gigBlock = opts.waybill
+    ? paragraph(
+        `Your GIG waybill is <strong style="color:${BRAND.ink};">${escapeHtml(opts.waybill)}</strong>${
+          opts.pickupTerminal ? `. Pick it up at <strong style="color:${BRAND.ink};">${escapeHtml(opts.pickupTerminal)}</strong>` : ""
+        }. You can track it on the GIG Logistics website.`,
+      )
+    : ""
 
   return layout(
     "Your order has shipped",
@@ -338,6 +348,7 @@ export function orderShippedHtml(opts: {
        `Hi ${escapeHtml(opts.name)}, order <strong style="color:${BRAND.ink};">${escapeHtml(opts.reference)}</strong> has left our care.
         You’ll hear from us again when it’s delivered.`,
      )}
+     ${gigBlock}
      ${itemStrip}
      ${ctaButton("Track in your account", shopUrl("/account/orders"))}`,
     {

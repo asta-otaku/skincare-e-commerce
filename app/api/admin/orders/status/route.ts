@@ -140,7 +140,15 @@ export async function POST(request: Request) {
           image: i.image,
         }))
         if (status === "shipped") {
-          await sendOrderShipped({ to, name: order.customer.name, reference, items })
+          const d = order.shippingAddress.delivery
+          await sendOrderShipped({
+            to,
+            name: order.customer.name,
+            reference,
+            items,
+            waybill: d?.waybill,
+            pickupTerminal: d?.provider === "gig" ? d.serviceCentreName : undefined,
+          })
         } else {
           await sendOrderFulfilled({ to, name: order.customer.name, reference, items })
         }

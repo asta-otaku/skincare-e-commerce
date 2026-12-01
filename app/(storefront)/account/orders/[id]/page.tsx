@@ -27,8 +27,10 @@ export default function AccountOrderDetailPage({ params }: { params: Promise<{ i
   }
 
   useEffect(() => {
-    void load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    getOrderByReference(id).then(o => {
+      setOrder(o)
+      setLoading(false)
+    })
   }, [id])
 
   async function confirmPayment() {
@@ -139,6 +141,26 @@ export default function AccountOrderDetailPage({ params }: { params: Promise<{ i
           </div>
         ))}
       </div>
+
+      {order.shippingAddress.delivery?.provider === "gig" && (
+        <div className="border border-border p-5 space-y-1 max-w-sm ml-auto">
+          <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">GIG pickup terminal</p>
+          <p className="text-sm font-medium">{order.shippingAddress.delivery.serviceCentreName}</p>
+          {order.shippingAddress.delivery.address && (
+            <p className="text-xs font-light text-muted-foreground">{order.shippingAddress.delivery.address}</p>
+          )}
+          {order.shippingAddress.delivery.waybill ? (
+            <p className="pt-1 text-xs font-light text-muted-foreground">
+              Waybill: <span className="font-mono text-foreground">{order.shippingAddress.delivery.waybill}</span>
+              {" "}— track it on the GIG Logistics website.
+            </p>
+          ) : (
+            <p className="pt-1 text-xs font-light text-muted-foreground">
+              We’ll share your waybill once the parcel is booked with GIG.
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="border border-border p-5 space-y-2 max-w-sm ml-auto">
         <div className="flex justify-between text-sm">

@@ -19,6 +19,7 @@ import { allowedStatusTargets, requestStatusChange } from "@/components/admin-or
 import { cn } from "@/lib/utils"
 import { AdminBackLink } from "@/components/admin-list-state"
 import { useAdminAuth } from "@/components/admin-auth-provider"
+import { AdminGigDelivery } from "@/components/admin-gig-delivery"
 import { SUB_ADMIN_ORDER_WINDOW_DAYS, isWithinSubAdminWindow } from "@/lib/order-window"
 
 function formatCurrency(n: number) {
@@ -282,12 +283,14 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               <br />
               {order.shippingAddress.country}
             </p>
-            {order.shippingCost > 0 && (
+            {order.shippingCost > 0 && !order.shippingAddress.delivery && (
               <p className="text-xs font-light text-muted-foreground pt-1 capitalize">
                 {order.shippingMethod} shipping (legacy order)
               </p>
             )}
           </div>
+
+          <AdminGigDelivery order={order} onChanged={async () => setOrder(await getOrderByReference(id))} />
 
           <div className="border border-border p-5 space-y-2">
             <h2 className="mb-2 text-xs font-medium uppercase tracking-[0.15em] flex items-center gap-2">

@@ -66,6 +66,8 @@ export async function sendOrderShipped(opts: {
   name: string
   reference: string
   items?: OrderEmailItem[]
+  waybill?: string
+  pickupTerminal?: string
 }) {
   return send({
     to: opts.to,
