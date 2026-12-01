@@ -22,6 +22,7 @@ export function AdminGigDelivery({ order, onChanged }: { order: Order; onChanged
   const [tracking, setTracking] = useState(false)
   const [latest, setLatest] = useState<TrackLatest>(null)
   const [cancelling, setCancelling] = useState(false)
+  const [confirmOpen, setConfirmOpen] = useState(false)
 
   // Nothing to show for legacy orders without a delivery snapshot.
   if (!delivery) return null
@@ -85,7 +86,7 @@ export function AdminGigDelivery({ order, onChanged }: { order: Order; onChanged
   }
 
   async function cancelBooking() {
-    if (!window.confirm("Cancel this GIG shipment? This refunds the wallet and lets you re-book.")) return
+    setConfirmOpen(false)
     setCancelling(true)
     setNotice(null)
     try {
@@ -167,7 +168,7 @@ export function AdminGigDelivery({ order, onChanged }: { order: Order; onChanged
           )}
           <button
             type="button"
-            onClick={cancelBooking}
+            onClick={() => setConfirmOpen(true)}
             disabled={cancelling}
             className="mt-1 flex w-full items-center justify-center gap-1.5 border border-destructive/40 px-4 py-2 text-xs font-medium uppercase tracking-[0.12em] text-destructive hover:bg-destructive/5 disabled:cursor-not-allowed disabled:opacity-50"
           >
@@ -202,6 +203,45 @@ export function AdminGigDelivery({ order, onChanged }: { order: Order; onChanged
         >
           {notice.message}
         </p>
+      )}
+
+      {confirmOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4 backdrop-blur-sm"
+          onClick={() => setConfirmOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cancel-gig-title"
+            className="w-full max-w-md border border-border bg-background p-6 shadow-2xl"
+            onClick={e => e.stopPropagation()}
+            onKeyDown={e => e.key === "Escape" && setConfirmOpen(false)}
+          >
+            <h2 id="cancel-gig-title" className="font-serif text-xl font-medium">Cancel GIG shipment?</h2>
+            <p className="mt-2 text-sm font-light text-muted-foreground">
+              This cancels waybill <span className="font-mono text-foreground">{waybill}</span> at GIG and refunds the wallet.
+              You can book again afterwards. If it was already picked up, GIG issues a return waybill.
+            </p>
+            <div className="mt-6 flex gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmOpen(false)}
+                className="flex-1 border border-border py-2.5 text-xs font-medium uppercase tracking-[0.15em] hover:bg-muted"
+              >
+                Keep shipment
+              </button>
+              <button
+                type="button"
+                onClick={cancelBooking}
+                autoFocus
+                className="flex-1 border border-destructive/40 bg-destructive/5 py-2.5 text-xs font-medium uppercase tracking-[0.15em] text-destructive hover:bg-destructive/10"
+              >
+                Cancel shipment
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )
