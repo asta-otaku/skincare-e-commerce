@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { getGigTerminalOptions, resolveZone } from "@/lib/gig/shipping"
-import { isGigConfigured } from "@/lib/gig/client"
+import { isGigConfigured, GigApiError, gigBaseUrl } from "@/lib/gig/client"
 import { clientIp, rateLimit, rateLimitResponse } from "@/lib/rate-limit"
 import { jsonError, readJsonObject } from "@/lib/api-guard"
 
@@ -35,7 +35,9 @@ export async function POST(request: Request) {
 
     const options = await getGigTerminalOptions(stateId, { units, subtotalNgn: subtotal })
     return NextResponse.json({ zone: "gig", options })
-  } catch {
+  } catch (err) {
+    const detail = err instanceof GigApiError ? `${err.status} ${err.message}` : err instanceof Error ? err.message : String(err)
+    console.error(`[shipping/quote] host=${gigBaseUrl()} error: ${detail}`)
     return jsonError("Could not fetch delivery options. Please try again.", 502)
   }
 }

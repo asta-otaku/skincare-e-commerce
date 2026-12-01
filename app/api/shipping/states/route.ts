@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { getLocalStations } from "@/lib/gig/stations"
-import { isGigConfigured } from "@/lib/gig/client"
+import { isGigConfigured, GigApiError, gigBaseUrl } from "@/lib/gig/client"
 import { clientIp, rateLimit, rateLimitResponse } from "@/lib/rate-limit"
 import { jsonError } from "@/lib/api-guard"
 
@@ -26,7 +26,9 @@ export async function GET(request: Request) {
       .sort((a, b) => a.stateName.localeCompare(b.stateName))
 
     return NextResponse.json({ states })
-  } catch {
+  } catch (err) {
+    const detail = err instanceof GigApiError ? `${err.status} ${err.message}` : err instanceof Error ? err.message : String(err)
+    console.error(`[shipping/states] host=${gigBaseUrl()} error: ${detail}`)
     return jsonError("Could not load states. Please try again.", 502)
   }
 }
