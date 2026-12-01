@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { Truck, PackageCheck, Copy, Check, RefreshCw } from "lucide-react"
+import { Truck, PackageCheck, Copy, Check, RefreshCw, X } from "lucide-react"
 import type { Order } from "@/lib/orders"
 
 function formatCurrency(n: number) {
@@ -169,9 +169,10 @@ export function AdminGigDelivery({ order, onChanged }: { order: Order; onChanged
             type="button"
             onClick={cancelBooking}
             disabled={cancelling}
-            className="flex items-center gap-1.5 text-xs text-destructive hover:underline disabled:opacity-50"
+            className="mt-1 flex w-full items-center justify-center gap-1.5 border border-destructive/40 px-4 py-2 text-xs font-medium uppercase tracking-[0.12em] text-destructive hover:bg-destructive/5 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {cancelling ? "Cancelling…" : "Cancel shipment"}
+            <X aria-hidden className="size-3.5" />
+            {cancelling ? "Cancelling…" : "Cancel GIG shipment"}
           </button>
         </div>
       ) : (
