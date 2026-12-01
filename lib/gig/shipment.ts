@@ -90,3 +90,18 @@ export async function captureTerminalShipment(input: CaptureShipmentInput): Prom
   if (!res?.Waybill) throw new Error("GIG capture succeeded but returned no waybill")
   return res.Waybill
 }
+
+/**
+ * Cancel a booked shipment. Returns a ReturnWaybill when GIG had already assigned/
+ * picked it up (HTTP 201) and issues a return instead of a plain cancellation.
+ */
+export async function cancelShipment(
+  waybill: string,
+  reason?: string,
+): Promise<{ waybill: string; returnWaybill?: string }> {
+  const res = await gigFetch<{ Waybill?: string; ReturnWaybill?: string }>("/cancel/preshipment", {
+    method: "POST",
+    body: { Waybill: waybill, CancelReason: reason ?? "Cancelled by admin" },
+  })
+  return { waybill: res?.Waybill ?? waybill, returnWaybill: res?.ReturnWaybill }
+}

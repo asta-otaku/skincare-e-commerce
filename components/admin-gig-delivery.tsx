@@ -21,6 +21,7 @@ export function AdminGigDelivery({ order, onChanged }: { order: Order; onChanged
   const [copied, setCopied] = useState(false)
   const [tracking, setTracking] = useState(false)
   const [latest, setLatest] = useState<TrackLatest>(null)
+  const [cancelling, setCancelling] = useState(false)
 
   // Nothing to show for legacy orders without a delivery snapshot.
   if (!delivery) return null
@@ -83,6 +84,36 @@ export function AdminGigDelivery({ order, onChanged }: { order: Order; onChanged
     }
   }
 
+  async function cancelBooking() {
+    if (!window.confirm("Cancel this GIG shipment? This refunds the wallet and lets you re-book.")) return
+    setCancelling(true)
+    setNotice(null)
+    try {
+      const res = await fetch("/api/admin/gig/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reference: order.reference }),
+      })
+      const data = await res.json()
+      if (res.ok && data.ok) {
+        setNotice({
+          kind: "ok",
+          message: data.returnWaybill
+            ? `Cancelled. A return waybill (${data.returnWaybill}) was issued.`
+            : "Shipment cancelled.",
+        })
+        setLatest(null)
+        onChanged()
+      } else {
+        setNotice({ kind: "error", message: data.error ?? "Cancellation failed." })
+      }
+    } catch {
+      setNotice({ kind: "error", message: "Network error. Please try again." })
+    } finally {
+      setCancelling(false)
+    }
+  }
+
   function copyWaybill() {
     if (!waybill) return
     navigator.clipboard.writeText(waybill)
@@ -134,6 +165,14 @@ export function AdminGigDelivery({ order, onChanged }: { order: Order; onChanged
               {latest.at ? ` · ${latest.at}` : ""}
             </p>
           )}
+          <button
+            type="button"
+            onClick={cancelBooking}
+            disabled={cancelling}
+            className="flex items-center gap-1.5 text-xs text-destructive hover:underline disabled:opacity-50"
+          >
+            {cancelling ? "Cancelling…" : "Cancel shipment"}
+          </button>
         </div>
       ) : (
         <div className="space-y-2 border-t border-border pt-3">
