@@ -111,9 +111,29 @@ type ShippingData = {
   apartment: string
   city: string
   state: string
+  /** GIG StateId for the selected state (drives the delivery zone + quote). */
+  stateId: number | null
   zip: string
   country: string
   shippingMethod: "standard" | "express"
+}
+
+type StateOption = { stateId: number; stateName: string }
+
+type DeliveryOption = {
+  id: string
+  stationName: string
+  serviceCentreName: string
+  address: string
+  priceNgn: number
+}
+
+type DeliveryState = {
+  zone: "oyo" | "gig" | null
+  options: DeliveryOption[]
+  selectedId: string | null
+  loading: boolean
+  error: string
 }
 
 type AppliedPromo = {
@@ -125,13 +145,9 @@ type AppliedPromo = {
 
 type PaymentMethod = "card" | "bank_transfer" | "ussd" | "mobile_money"
 
-/**
- * Delivery is not charged at checkout (owner decision): it is quoted and paid separately after
- * the order. `/api/orders` charges no delivery fee whatever the client sends.
- */
-const shippingCost = 0
+/** Oyo (Ibadan) is handled manually; everywhere else uses live GIG terminal pickup. */
 
-/** The delivery notice shown before payment and on the review step. */
+/** The delivery notice shown for the Oyo / manual zone (delivery arranged after order). */
 function DeliveryNotice({ className }: { className?: string }) {
   return (
     <p role="note" className={cn("flex items-start gap-3 border border-navy/15 bg-secondary px-4 py-3 text-sm text-navy-deep", className)}>
@@ -139,6 +155,77 @@ function DeliveryNotice({ className }: { className?: string }) {
       <span>{DELIVERY_NOTE}</span>
     </p>
   )
+}
+
+/** Delivery options block on the shipping step: manual notice (Oyo) or live GIG terminals. */
+function DeliverySection({
+  manualFallback, hasState, delivery, onSelectDelivery,
+}: {
+  manualFallback: boolean
+  hasState: boolean
+  delivery: DeliveryState
+  onSelectDelivery: (id: string) => void
+}) {
+  // Oyo (manual zone) or GIG unavailable: delivery is arranged after the order.
+  if (manualFallback || delivery.zone === "oyo") return <DeliveryNotice />
+
+  if (!hasState) {
+    return (
+      <p role="note" className="flex items-start gap-3 border border-navy/15 bg-secondary px-4 py-3 text-sm text-navy-deep">
+        <Truck aria-hidden className="mt-0.5 size-4 shrink-0 text-navy" />
+        <span>Select your state above to see delivery options and pricing.</span>
+      </p>
+    )
+  }
+  if (delivery.loading) {
+    return <p role="status" className="text-sm text-muted-foreground">Fetching delivery options…</p>
+  }
+  if (delivery.error) {
+    return (
+      <p role="alert" className="border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+        {delivery.error}
+      </p>
+    )
+  }
+  if (delivery.zone === "gig" && delivery.options.length > 0) {
+    return (
+      <fieldset>
+        <legend className="mb-3 text-sm text-muted-foreground">
+          Pick up from a GIG terminal near you. The fee is added to your total.
+        </legend>
+        <div className="space-y-2">
+          {delivery.options.map(o => {
+            const checked = delivery.selectedId === o.id
+            return (
+              <label
+                key={o.id}
+                className={cn(
+                  "flex min-h-16 cursor-pointer items-center gap-4 rounded-control border p-4 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring",
+                  checked ? "border-navy bg-secondary" : "border-input hover:border-navy",
+                )}
+              >
+                <input
+                  type="radio"
+                  name="deliveryOption"
+                  value={o.id}
+                  checked={checked}
+                  onChange={() => onSelectDelivery(o.id)}
+                  className="size-4 accent-navy"
+                  data-focus="custom"
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium">GIG Terminal Pickup — {o.serviceCentreName}</span>
+                  {o.address && <span className="block text-sm text-muted-foreground">{o.address}</span>}
+                </span>
+                <span className="shrink-0 text-sm font-medium tabular-nums"><Money amount={o.priceNgn} /></span>
+              </label>
+            )
+          })}
+        </div>
+      </fieldset>
+    )
+  }
+  return <p role="status" className="text-sm text-muted-foreground">No delivery options available for this state.</p>
 }
 
 /** Server rule (/api/orders): at most one regular promo code plus one `RWD-` rewards code per order. */
@@ -168,8 +255,15 @@ export default function CheckoutPage() {
 
   const [shipping, setShipping] = useState<ShippingData>({
     firstName: "", lastName: "", email: "", phone: "",
-    address: "", apartment: "", city: "", state: "", zip: "", country: "Nigeria",
+    address: "", apartment: "", city: "", state: "", stateId: null, zip: "", country: "Nigeria",
     shippingMethod: "standard",
+  })
+
+  // Delivery: states list + live GIG terminal options for the chosen state.
+  const [stateOptions, setStateOptions] = useState<StateOption[]>([])
+  const [statesLoaded, setStatesLoaded] = useState(false)
+  const [delivery, setDelivery] = useState<DeliveryState>({
+    zone: null, options: [], selectedId: null, loading: false, error: "",
   })
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("card")
@@ -186,6 +280,7 @@ export default function CheckoutPage() {
   const [payError, setPayError] = useState("")
   const [orderRef, setOrderRef] = useState<string | null>(null)
   const pointsBalance = session ? loadedPoints : 0
+  const unitCount = items.reduce((s, i) => s + i.quantity, 0)
 
   useEffect(() => {
     appliedRef.current = appliedPromos
@@ -219,6 +314,90 @@ export default function CheckoutPage() {
     })()
     return () => { cancelled = true }
   }, [refreshAvailability, items.length])
+
+  // Load the list of states GIG serves (for the destination dropdown).
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      try {
+        const res = await fetch("/api/shipping/states")
+        const data = await res.json()
+        if (!cancelled && Array.isArray(data.states)) setStateOptions(data.states)
+      } catch {
+        /* dropdown stays empty; manual fallback kicks in below */
+      } finally {
+        if (!cancelled) setStatesLoaded(true)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [])
+
+  // Map a prefilled state NAME (from a saved address) to its GIG StateId once states load.
+  useEffect(() => {
+    if (shipping.stateId != null || !shipping.state || stateOptions.length === 0) return
+    const match = stateOptions.find(
+      s => s.stateName.toLowerCase() === shipping.state.trim().toLowerCase(),
+    )
+    if (!match) return
+    let cancelled = false
+    // Deferred so the update runs after render, not synchronously in the effect body.
+    void Promise.resolve().then(() => {
+      if (!cancelled) setShipping(prev => ({ ...prev, stateId: match.stateId }))
+    })
+    return () => { cancelled = true }
+  }, [stateOptions, shipping.state, shipping.stateId])
+
+  // Fetch live delivery options whenever the destination state (or cart) changes.
+  useEffect(() => {
+    const stateId = shipping.stateId
+    let cancelled = false
+    ;(async () => {
+      if (stateId == null) {
+        setDelivery({ zone: null, options: [], selectedId: null, loading: false, error: "" })
+        return
+      }
+      setDelivery(d => ({ ...d, loading: true, error: "" }))
+      try {
+        const res = await fetch("/api/shipping/quote", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ stateId, units: unitCount, subtotal }),
+        })
+        const data = await res.json()
+        if (cancelled) return
+        if (!res.ok) {
+          setDelivery({ zone: null, options: [], selectedId: null, loading: false, error: data.error ?? "Could not load delivery options." })
+          return
+        }
+        if (data.zone === "oyo") {
+          setDelivery({ zone: "oyo", options: [], selectedId: null, loading: false, error: "" })
+          return
+        }
+        const options: DeliveryOption[] = (Array.isArray(data.options) ? data.options : []).map(
+          (o: DeliveryOption) => ({
+            id: o.id,
+            stationName: o.stationName,
+            serviceCentreName: o.serviceCentreName,
+            address: o.address,
+            priceNgn: o.priceNgn,
+          }),
+        )
+        setDelivery(prev => ({
+          zone: "gig",
+          options,
+          // Keep the current selection if still offered, else default to the cheapest.
+          selectedId: options.find(o => o.id === prev.selectedId)?.id ?? options[0]?.id ?? null,
+          loading: false,
+          error: options.length ? "" : "No GIG terminals are available for this state yet.",
+        }))
+      } catch {
+        if (!cancelled) {
+          setDelivery({ zone: null, options: [], selectedId: null, loading: false, error: "Could not load delivery options." })
+        }
+      }
+    })()
+    return () => { cancelled = true }
+  }, [shipping.stateId, unitCount, subtotal])
 
   // Prefill from default saved address + profile when signed in
   useEffect(() => {
@@ -355,6 +534,19 @@ export default function CheckoutPage() {
       return sum
     }, 0),
   )
+  // When GIG isn't configured (local/CI/preview), the states list is empty: fall back to the
+  // manual "arranged after order" model so checkout still works and nothing is charged for delivery.
+  const manualFallback = statesLoaded && stateOptions.length === 0
+
+  const selectedOption =
+    delivery.zone === "gig" ? delivery.options.find(o => o.id === delivery.selectedId) ?? null : null
+  const shippingCost = selectedOption ? selectedOption.priceNgn : 0
+  // Ready to continue once a state is chosen and (for GIG states) a terminal is selected.
+  const deliveryReady =
+    manualFallback ||
+    (shipping.stateId != null &&
+      (delivery.zone === "oyo" || (delivery.zone === "gig" && Boolean(selectedOption))))
+
   const tax = Math.round(subtotal * 0.075)
   const total = Math.max(0, subtotal - discount + shippingCost + tax)
 
@@ -414,6 +606,8 @@ export default function CheckoutPage() {
             }
           }),
           shipping,
+          stateId: shipping.stateId,
+          deliveryOptionId: delivery.zone === "gig" ? delivery.selectedId : null,
           paymentMethod,
           promoCodes: appliedPromos.map(p => p.code),
         }),
@@ -516,7 +710,7 @@ export default function CheckoutPage() {
 
   const summaryProps = {
     items, subtotal, discount, appliedPromos, promoInput, setPromoInput, applyPromo, removePromo,
-    promoError, rewardMsg, tax, total,
+    promoError, rewardMsg, tax, total, shippingCost,
     signedIn: Boolean(session), pointsBalance, redeemingReward, onRedeemReward: handleRedeemReward,
     stockById, hasStockIssues, onRemoveItem: removeItem, onUpdateQuantity: updateQuantity,
   }
@@ -560,13 +754,18 @@ export default function CheckoutPage() {
                 data={shipping}
                 onChange={setShipping}
                 onNext={() => {
-                  if (hasStockIssues) return
+                  if (hasStockIssues || !deliveryReady) return
                   setStep("payment")
                 }}
                 hasSavedAddress={savedAddressCount > 0}
                 stockBlocked={hasStockIssues}
                 stockChecking={!stockReady}
                 payError={payError}
+                states={stateOptions}
+                delivery={delivery}
+                deliveryReady={deliveryReady}
+                manualFallback={manualFallback}
+                onSelectDelivery={id => setDelivery(d => ({ ...d, selectedId: id }))}
               />
             )}
             {step === "payment" && (
@@ -590,6 +789,8 @@ export default function CheckoutPage() {
                 appliedPromos={appliedPromos}
                 subtotal={subtotal}
                 total={total}
+                shippingCost={shippingCost}
+                selectedOption={selectedOption}
                 paying={paying}
                 payError={payError}
                 onBack={() => setStep("payment")}
@@ -620,6 +821,7 @@ function StepActions({ children }: { children: React.ReactNode }) {
 /* ─── Shipping Form ────────────────────────────────────────── */
 function ShippingForm({
   data, onChange, onNext, hasSavedAddress, stockBlocked, stockChecking, payError, headingRef,
+  states, delivery, deliveryReady, manualFallback, onSelectDelivery,
 }: {
   headingRef: React.RefObject<HTMLHeadingElement | null>
   stockChecking?: boolean
@@ -629,9 +831,20 @@ function ShippingForm({
   hasSavedAddress?: boolean
   stockBlocked?: boolean
   payError?: string
+  states: StateOption[]
+  delivery: DeliveryState
+  deliveryReady: boolean
+  manualFallback: boolean
+  onSelectDelivery: (id: string) => void
 }) {
   const set = (key: keyof ShippingData) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     onChange({ ...data, [key]: e.target.value })
+
+  const onStateSelect = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const id = Number(e.target.value) || null
+    const name = states.find(s => s.stateId === id)?.stateName ?? ""
+    onChange({ ...data, state: name, stateId: id })
+  }
 
   return (
     <form
@@ -677,9 +890,20 @@ function ShippingForm({
         <Field label="City" required>
           <Input autoComplete="address-level2" value={data.city} onChange={set("city")} />
         </Field>
-        <Field label="State" required>
-          <Input autoComplete="address-level1" value={data.state} onChange={set("state")} />
-        </Field>
+        {manualFallback ? (
+          <Field label="State" required>
+            <Input autoComplete="address-level1" value={data.state} onChange={set("state")} />
+          </Field>
+        ) : (
+          <Field label="State" required hint="Sets your delivery options.">
+            <Select autoComplete="address-level1" value={data.stateId ?? ""} onChange={onStateSelect}>
+              <option value="">Select your state</option>
+              {states.map(s => (
+                <option key={s.stateId} value={s.stateId}>{s.stateName}</option>
+              ))}
+            </Select>
+          </Field>
+        )}
         <Field label="Postal code (optional)">
           <Input autoComplete="postal-code" inputMode="numeric" value={data.zip} onChange={set("zip")} />
         </Field>
@@ -694,12 +918,23 @@ function ShippingForm({
 
       <section className="mt-8" aria-labelledby="delivery-note-title">
         <h3 id="delivery-note-title" className="mb-3 text-xs font-medium uppercase tracking-[0.14em]">Delivery</h3>
-        <DeliveryNotice />
+        <DeliverySection
+          manualFallback={manualFallback}
+          hasState={data.stateId != null}
+          delivery={delivery}
+          onSelectDelivery={onSelectDelivery}
+        />
       </section>
 
       <StepActions>
-        <Button type="submit" block size="lg" disabled={stockBlocked || stockChecking}>
-          {stockChecking ? "Checking stock…" : stockBlocked ? "Fix stock issues to continue" : "Continue to payment"}
+        <Button type="submit" block size="lg" disabled={stockBlocked || stockChecking || !deliveryReady}>
+          {stockChecking
+            ? "Checking stock…"
+            : stockBlocked
+              ? "Fix stock issues to continue"
+              : !deliveryReady
+                ? "Choose a delivery option"
+                : "Continue to payment"}
         </Button>
       </StepActions>
     </form>
@@ -802,7 +1037,7 @@ const METHOD_LABELS: Record<PaymentMethod, string> = {
 }
 
 function ReviewStep({
-  shipping, paymentMethod, tax, discount, appliedPromos, subtotal, total, paying, payError, onBack, onEditShipping, onConfirm, headingRef,
+  shipping, paymentMethod, tax, discount, appliedPromos, subtotal, total, shippingCost, selectedOption, paying, payError, onBack, onEditShipping, onConfirm, headingRef,
 }: {
   headingRef: React.RefObject<HTMLHeadingElement | null>
   shipping: ShippingData
@@ -812,6 +1047,8 @@ function ReviewStep({
   appliedPromos: AppliedPromo[]
   subtotal: number
   total: number
+  shippingCost: number
+  selectedOption: DeliveryOption | null
   paying: boolean
   payError: string
   onBack: () => void
@@ -837,7 +1074,17 @@ function ReviewStep({
             {shipping.address}{shipping.apartment && `, ${shipping.apartment}`}, {shipping.city}, {shipping.state} {shipping.zip}
           </p>
           <p className="text-muted-foreground">{shipping.country}</p>
-          <DeliveryNotice className="mt-4" />
+          {selectedOption ? (
+            <p role="note" className="mt-4 flex items-start gap-3 border border-navy/15 bg-secondary px-4 py-3 text-sm text-navy-deep">
+              <Truck aria-hidden className="mt-0.5 size-4 shrink-0 text-navy" />
+              <span>
+                <span className="font-medium">GIG Terminal Pickup — {selectedOption.serviceCentreName}</span>
+                {selectedOption.address && <><br />{selectedOption.address}</>}
+              </span>
+            </p>
+          ) : (
+            <DeliveryNotice className="mt-4" />
+          )}
         </section>
 
         <section className="border border-border p-5" aria-labelledby="review-pay">
@@ -861,7 +1108,10 @@ function ReviewStep({
               className="text-success"
             />
           )}
-          <LineItem label="Delivery" value={DELIVERY_LINE_LABEL} />
+          <LineItem
+            label="Delivery"
+            value={shippingCost > 0 ? <Money amount={shippingCost} /> : DELIVERY_LINE_LABEL}
+          />
           <LineItem label="VAT (7.5%)" value={<Money amount={tax} />} />
           <div className="border-t border-border pt-2.5">
             <LineItem label="Total" value={<Money amount={total} />} bold />
@@ -895,7 +1145,7 @@ function ReviewStep({
 /* ─── Order Summary ─────────────────────────────────────────── */
 function OrderSummary({
   items, subtotal, discount, appliedPromos, promoInput, setPromoInput, applyPromo, removePromo,
-  promoError, rewardMsg, tax, total,
+  promoError, rewardMsg, tax, total, shippingCost,
   signedIn, pointsBalance, redeemingReward, onRedeemReward,
   stockById, hasStockIssues, onRemoveItem, onUpdateQuantity,
   idPrefix, bare = false,
@@ -912,6 +1162,7 @@ function OrderSummary({
   rewardMsg: React.ReactNode
   tax: number
   total: number
+  shippingCost: number
   signedIn: boolean
   pointsBalance: number
   redeemingReward: string | null
@@ -1108,7 +1359,11 @@ function OrderSummary({
           {discount > 0 && appliedPromos.length > 1 && (
             <LineItem label="Total discounts" value={<>−<Money amount={discount} /></>} small className="text-success" />
           )}
-          <LineItem label="Delivery" value={DELIVERY_LINE_LABEL} small />
+          <LineItem
+            label="Delivery"
+            value={shippingCost > 0 ? <MoneyTicker amount={shippingCost} /> : DELIVERY_LINE_LABEL}
+            small
+          />
           <LineItem label="VAT (7.5%)" value={<MoneyTicker amount={tax} />} small />
           <div className="mt-3 border-t-2 border-double border-navy/30 pt-3 font-sans">
             <LineItem label="Total" value={<MoneyTicker amount={total} />} bold />

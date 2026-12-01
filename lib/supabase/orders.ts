@@ -68,6 +68,7 @@ export function rowToOrder(row: any): Order {
     shippingAddress: {
       firstName: addr.firstName ?? "",
       lastName: addr.lastName ?? "",
+      email: addr.email,
       address: addr.address ?? "",
       apartment: addr.apartment,
       city: addr.city ?? "",
@@ -75,8 +76,9 @@ export function rowToOrder(row: any): Order {
       zip: addr.zip ?? "",
       country: addr.country ?? "Nigeria",
       phone: addr.phone,
+      delivery: addr.delivery,
     },
-    shippingMethod: row.shipping_method === "express" ? "express" : "standard",
+    shippingMethod: String(row.shipping_method ?? "manual"),
     shippingCost: Number(row.shipping_cost ?? 0),
     subtotal: Number(row.subtotal ?? 0),
     tax: Number(row.tax ?? 0),

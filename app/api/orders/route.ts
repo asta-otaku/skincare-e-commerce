@@ -15,6 +15,9 @@ import {
 } from "@/lib/products"
 import { bareDealId, dealSalePrice, isDealCartId } from "@/lib/deals"
 import { type CheckoutItem } from "@/lib/supabase/orders"
+import { isGigConfigured } from "@/lib/gig/client"
+import { GigApiError } from "@/lib/gig/client"
+import { parseGigOptionId, priceGigTerminalOption, resolveZone } from "@/lib/gig/shipping"
 import { clientIp, rateLimit, rateLimitResponse } from "@/lib/rate-limit"
 import { getSiteUrl } from "@/lib/site"
 import { isMissingArchiveColumn, markArchiveColumnMissing } from "@/lib/supabase/archive-column"
@@ -46,6 +49,10 @@ type Body = {
   shipping: Shipping
   paymentMethod: PaymentMethod
   promoCodes: string[]
+  /** GIG StateId of the destination (from the checkout state dropdown). */
+  stateId: number | null
+  /** Chosen GIG terminal option id, e.g. "gig:4:540". Null for the Oyo/manual zone. */
+  deliveryOptionId: string | null
 }
 
 const MAX_LINES = 50
@@ -143,7 +150,17 @@ function parseBody(raw: Record<string, unknown>): Body {
     throw new ValidationError(PROMO_STACKING_ERROR)
   }
 
-  return { items, shipping, paymentMethod: pm as PaymentMethod, promoCodes }
+  const stateId =
+    raw.stateId == null || raw.stateId === "" ? null : Math.floor(Number(raw.stateId))
+  if (stateId !== null && (!Number.isFinite(stateId) || stateId <= 0)) {
+    throw new ValidationError("Select a valid state.")
+  }
+  const deliveryOptionId =
+    typeof raw.deliveryOptionId === "string" && raw.deliveryOptionId.trim()
+      ? raw.deliveryOptionId.trim().slice(0, 40)
+      : null
+
+  return { items, shipping, paymentMethod: pm as PaymentMethod, promoCodes, stateId, deliveryOptionId }
 }
 
 type PricedLine = {
@@ -415,9 +432,46 @@ export async function POST(request: Request) {
     }
 
     const subtotal = pricedLines.reduce((s, i) => s + i.price * i.quantity, 0)
-    // No delivery fee at checkout, whatever the client sends (owner decision): delivery is quoted
-    // and paid separately after the order.
-    const shippingCost = 0
+    const unitCount = pricedLines.reduce((s, i) => s + i.quantity, 0)
+
+    // Delivery fee, computed AUTHORITATIVELY server-side (client fee is never trusted):
+    //   - Oyo zone (or no state given): manual, no fee at checkout (quoted after order).
+    //   - elsewhere: the chosen GIG terminal option is re-priced live via /price/v3.
+    const zone = body.stateId ? resolveZone(body.stateId) : "oyo"
+    let shippingMethod = "manual"
+    let shippingCost = 0
+    let delivery: Record<string, unknown> = { provider: "manual", zone }
+
+    if (zone === "gig") {
+      const parsed = body.deliveryOptionId ? parseGigOptionId(body.deliveryOptionId) : null
+      if (!parsed) {
+        throw new ValidationError("Choose a delivery option for your state.")
+      }
+      if (!isGigConfigured()) return jsonError("Delivery pricing is unavailable.", 503)
+      try {
+        const quote = await priceGigTerminalOption(parsed.stationId, parsed.serviceCentreId, {
+          units: unitCount,
+          subtotalNgn: subtotal,
+        })
+        shippingCost = quote.priceNgn
+        shippingMethod = body.deliveryOptionId as string
+        delivery = {
+          provider: "gig",
+          zone,
+          optionId: body.deliveryOptionId,
+          stationId: parsed.stationId,
+          serviceCentreId: parsed.serviceCentreId,
+          stationName: quote.stationName,
+          serviceCentreName: quote.serviceCentreName,
+          address: quote.address,
+        }
+      } catch (err) {
+        const msg = err instanceof GigApiError ? err.message : "Could not price delivery"
+        console.error("[orders] GIG pricing:", msg)
+        return jsonError("Could not price delivery for your address. Please try again.", 502)
+      }
+    }
+
     const tax = Math.round(subtotal * 0.075)
 
     let discount = 0
@@ -498,8 +552,10 @@ export async function POST(request: Request) {
         state: shipping.state,
         zip: shipping.zip,
         country: shipping.country,
+        // Delivery selection snapshot (no DB migration needed; waybill added post-payment in a later pass).
+        delivery,
       },
-      shipping_method: "standard",
+      shipping_method: shippingMethod,
       shipping_cost: shippingCost,
       subtotal,
       tax,

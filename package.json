@@ -12,7 +12,10 @@
     "security:smoke": "node scripts/security/smoke.mjs",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
-    "perf:session": "node scripts/perf/session.mjs"
+    "perf:session": "node scripts/perf/session.mjs",
+    "gig:smoke": "node scripts/gig/smoke.mjs",
+    "gig:probe": "node scripts/gig/probe.mjs",
+    "gig:price": "node scripts/gig/price-probe.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.6.1",

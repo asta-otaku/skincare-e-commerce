@@ -11,9 +11,24 @@ export type OrderItem = {
   quantity: number
 }
 
+/** Delivery selection snapshot stored on the order (inside shipping_address JSON). */
+export type DeliveryInfo = {
+  provider: "manual" | "gig"
+  zone: "oyo" | "gig"
+  optionId?: string
+  stationId?: number
+  serviceCentreId?: number
+  stationName?: string
+  serviceCentreName?: string
+  address?: string
+  /** Set after the shipment is booked with GIG (post-payment). */
+  waybill?: string
+}
+
 export type ShippingAddress = {
   firstName: string
   lastName: string
+  email?: string
   address: string
   apartment?: string
   city: string
@@ -21,6 +36,7 @@ export type ShippingAddress = {
   zip: string
   country: string
   phone?: string
+  delivery?: DeliveryInfo
 }
 
 export type Order = {
@@ -34,7 +50,8 @@ export type Order = {
   }
   items: OrderItem[]
   shippingAddress: ShippingAddress
-  shippingMethod: "standard" | "express"
+  /** "standard"/"express" (legacy), "manual" (Oyo), or a GIG option id like "gig:4:540". */
+  shippingMethod: string
   shippingCost: number
   subtotal: number
   tax: number
