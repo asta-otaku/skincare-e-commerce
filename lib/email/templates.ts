@@ -272,8 +272,10 @@ export function orderConfirmationHtml(opts: {
   reference: string
   items: OrderEmailItem[]
   total: number
-  /** Kept for callers; delivery is no longer priced or timed at checkout. */
+  /** Kept for callers; delivery pricing depends on destination zone. */
   shippingMethod: string
+  /** Overrides the default delivery sentence (e.g. GIG terminal pickup). */
+  deliveryLine?: string
 }): string {
   const firstImage = opts.items.find(i => i.image)?.image || "/product-serum.png"
 
@@ -285,7 +287,7 @@ export function orderConfirmationHtml(opts: {
      </h2>
      ${paragraph(
        `We’ve confirmed order <strong style="color:${BRAND.ink};">${escapeHtml(opts.reference)}</strong>.
-        ${escapeHtml(DELIVERY_EMAIL_LINE)}`,
+        ${escapeHtml(opts.deliveryLine ?? DELIVERY_EMAIL_LINE)}`,
      )}
      <p style="margin:24px 0 8px;font-family:system-ui,-apple-system,sans-serif;font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:${BRAND.ink};font-weight:700;">
        Your items

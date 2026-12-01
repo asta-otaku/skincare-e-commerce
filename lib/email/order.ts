@@ -31,6 +31,13 @@ export async function sendOrderConfirmationIfNew(
       return
     }
 
+    // GIG orders paid for terminal pickup; manual (Oyo) orders are arranged after.
+    const d = order.shippingAddress.delivery
+    const deliveryLine =
+      d?.provider === "gig"
+        ? `Your parcel will be sent to the ${d.serviceCentreName ?? "GIG"} terminal for pickup. We’ll share your waybill once it’s booked.`
+        : undefined
+
     await sendOrderConfirmation({
       to,
       name: order.customer.name,
@@ -43,6 +50,7 @@ export async function sendOrderConfirmationIfNew(
       })),
       total: order.total,
       shippingMethod: order.shippingMethod,
+      deliveryLine,
     })
   } catch (err) {
     console.error("[email] order confirmation:", err)

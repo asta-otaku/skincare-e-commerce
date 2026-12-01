@@ -53,6 +53,7 @@ export async function sendOrderConfirmation(opts: {
   items: OrderEmailItem[]
   total: number
   shippingMethod: string
+  deliveryLine?: string
 }) {
   return send({
     to: opts.to,
