@@ -1,4 +1,4 @@
-import { test, expect, expectHeroSlide, PDP_PATH } from "./fixtures"
+import { test, expect, expectHeroSlide, waitForHydration, PDP_PATH } from "./fixtures"
 import type { Page } from "@playwright/test"
 
 // Runs in the "reduced-motion" project (prefers-reduced-motion: reduce).
@@ -52,6 +52,19 @@ test.describe("reduced motion", () => {
     expect(await movingAnimations(page)).toEqual([])
     const offsetX = await page.locator(".hero-slide[data-active]").evaluate(el => new DOMMatrixReadOnly(getComputedStyle(el).transform).m41)
     expect(offsetX).toBe(0)
+  })
+
+  test("the ritual row never scrolls by itself", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    // Fake every timer from the start, so the row's autoplay interval is under test control.
+    await page.clock.install()
+    await page.goto("/")
+    const row = page.locator(".ritual-row")
+    await waitForHydration(row)
+    await row.scrollIntoViewIfNeeded()
+    await page.clock.fastForward(20_000)
+    await page.clock.runFor(1_000)
+    expect(await row.evaluate(el => el.scrollLeft)).toBe(0)
   })
 
   test("announcement bar stands still and shows only the first message", async ({ page }) => {

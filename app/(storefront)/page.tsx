@@ -5,6 +5,7 @@ import { ArrowRight, Sparkles } from "lucide-react"
 import { AtelierReveal } from "@/components/atelier-reveal"
 import { DragRail } from "@/components/drag-rail"
 import { HomeHeroSlider } from "@/components/home-hero-slider"
+import { RitualAutoplayRow } from "@/components/ritual-autoplay-row"
 import { Magnetic } from "@/components/motion/magnetic"
 import { CountUp } from "@/components/motion/count-up"
 import { ProductCard } from "@/components/product-card"
@@ -248,8 +249,9 @@ async function BestsellersRail() {
   )
 }
 
-/* ─── Ritual: four step cards. A swipe row on phones (the next card peeks), a grid on desktop.
-   No pinning and no scroll-linked stepping: the page visibly continues past it. ─────────── */
+/* ─── Ritual: four step cards. A swipe row on phones (the next card peeks) that moves on by
+   itself (RitualAutoplayRow), a still grid on desktop. No pinning and no scroll-linked
+   stepping: the page visibly continues past it. ──────────────────────────────────────────── */
 async function RitualSection() {
   const pool = await queryProducts({ sort: "featured", limit: 60 })
   const used = new Set<string>()
@@ -274,7 +276,7 @@ async function RitualSection() {
             Swipe →
           </p>
         </div>
-        <ol className="ritual-row mt-6 md:mt-10" aria-label="The four steps">
+        <RitualAutoplayRow className="ritual-row mt-6 md:mt-10" label="The four steps">
           {steps.map((s, k) => {
             const price = getEffectivePrice(s.product)
             return (
@@ -309,7 +311,7 @@ async function RitualSection() {
               </li>
             )
           })}
-        </ol>
+        </RitualAutoplayRow>
       </div>
     </section>
   )

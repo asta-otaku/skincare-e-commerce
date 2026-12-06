@@ -259,6 +259,42 @@ test.describe("home: mobile layout", () => {
   })
 })
 
+test.describe("home: ritual autoplay", () => {
+  test("on a phone the ritual row moves on by itself, and holds while pressed", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    // Fake every timer from the start, so the row's autoplay interval is under test control.
+    await page.clock.install()
+    await page.goto("/")
+    const row = page.locator(".ritual-row")
+    await waitForHydration(row)
+    await row.evaluate(el => el.scrollIntoView({ block: "center" }))
+    expect(await row.evaluate(el => el.scrollLeft)).toBe(0)
+    await page.clock.fastForward(4_500)
+    await expect.poll(() => row.evaluate(el => el.scrollLeft)).toBeGreaterThan(100)
+    // Let the smooth scroll settle, then press the row: no further step while it is held.
+    await page.waitForTimeout(800)
+    const pressedAt = await row.evaluate(el => {
+      el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }))
+      return el.scrollLeft
+    })
+    await page.clock.fastForward(12_000)
+    await page.waitForTimeout(800)
+    expect(Math.abs((await row.evaluate(el => el.scrollLeft)) - pressedAt)).toBeLessThan(2)
+  })
+
+  test("on desktop all four steps show and the row stays still", async ({ page }) => {
+    await page.clock.install()
+    await page.goto("/")
+    const row = page.locator(".ritual-row")
+    await waitForHydration(row)
+    await row.evaluate(el => el.scrollIntoView({ block: "center" }))
+    expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await page.clock.fastForward(12_000)
+    await page.waitForTimeout(800)
+    expect(await row.evaluate(el => el.scrollLeft)).toBe(0)
+  })
+})
+
 test.describe("home: basics", () => {
   test("body text renders in Geist, not the browser serif", async ({ page }) => {
     await page.goto("/")
