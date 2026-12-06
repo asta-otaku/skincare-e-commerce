@@ -24,7 +24,7 @@ import { Field, Input, Select } from "@/components/ui/field";
 import { Money } from "@/components/ui/price";
 import { MoneyTicker } from "@/components/motion/money-ticker";
 import { BrandLogo } from "@/components/brand-logo";
-import { DELIVERY_LINE_LABEL, DELIVERY_NOTE } from "@/lib/storefront-copy";
+import { DELIVERY_LINE_LABEL } from "@/lib/storefront-copy";
 import { getUnitPriceForQuantity } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import {
@@ -63,6 +63,8 @@ function addressToShipping(addr: Address, email: string) {
     country: addr.country || "Nigeria",
   };
 }
+
+type GeoItem = { code: string; name: string };
 
 type Step = "shipping" | "payment" | "review" | "confirmed";
 
@@ -145,16 +147,14 @@ type ShippingData = {
   phone: string;
   address: string;
   apartment: string;
-  city: string;
-  state: string;
-  /** GIG StateId for the selected state (drives the delivery zone + quote). */
-  stateId: number | null;
-  zip: string;
   country: string;
+  countryCode: string;
+  state: string;
+  stateCode: string;
+  city: string;
+  zip: string;
   shippingMethod: "standard" | "express";
 };
-
-type StateOption = { stateId: number; stateName: string };
 
 type DeliveryOption = {
   id: string;
@@ -164,10 +164,14 @@ type DeliveryOption = {
   priceNgn: number;
 };
 
+type DeliveryZone = "gig" | "ibadan_flat" | "oyo_manual" | "manual";
+
 type DeliveryState = {
-  zone: "oyo" | "gig" | null;
+  zone: DeliveryZone | null;
   options: DeliveryOption[];
   selectedId: string | null;
+  /** Flat fee (NGN) for the Ibadan zone. */
+  feeNgn: number;
   loading: boolean;
   error: string;
 };
@@ -181,10 +185,14 @@ type AppliedPromo = {
 
 type PaymentMethod = "card" | "bank_transfer" | "ussd" | "mobile_money";
 
-/** Oyo (Ibadan) is handled manually; everywhere else uses live GIG terminal pickup. */
-
-/** The delivery notice shown for the Oyo / manual zone (delivery arranged after order). */
-function DeliveryNotice({ className }: { className?: string }) {
+/** A bordered informational note with a truck icon. */
+function NoteBox({
+  children,
+  className,
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
   return (
     <p
       role="note"
@@ -194,37 +202,30 @@ function DeliveryNotice({ className }: { className?: string }) {
       )}
     >
       <Truck aria-hidden className="mt-0.5 size-4 shrink-0 text-navy" />
-      <span>{DELIVERY_NOTE}</span>
+      <span>{children}</span>
     </p>
   );
 }
 
-/** Delivery options block on the shipping step: manual notice (Oyo) or live GIG terminals. */
+const MANUAL_ZONE_NOTE =
+  "We’ll contact you after your order to arrange delivery and share the fee — nothing is charged for delivery now.";
+
+/** Delivery options block on the shipping step, by zone. */
 function DeliverySection({
-  manualFallback,
-  hasState,
+  hasDestination,
   delivery,
   onSelectDelivery,
 }: {
-  manualFallback: boolean;
-  hasState: boolean;
+  hasDestination: boolean;
   delivery: DeliveryState;
   onSelectDelivery: (id: string) => void;
 }) {
-  // Oyo (manual zone) or GIG unavailable: delivery is arranged after the order.
-  if (manualFallback || delivery.zone === "oyo") return <DeliveryNotice />;
-
-  if (!hasState) {
+  if (!hasDestination) {
     return (
-      <p
-        role="note"
-        className="flex items-start gap-3 border border-navy/15 bg-secondary px-4 py-3 text-sm text-navy-deep"
-      >
-        <Truck aria-hidden className="mt-0.5 size-4 shrink-0 text-navy" />
-        <span>
-          Select your state above to see delivery options and pricing.
-        </span>
-      </p>
+      <NoteBox>
+        Select your country, state and city above to see delivery options and
+        pricing.
+      </NoteBox>
     );
   }
   if (delivery.loading) {
@@ -243,6 +244,24 @@ function DeliverySection({
         {delivery.error}
       </p>
     );
+  }
+  if (delivery.zone === "ibadan_flat") {
+    return (
+      <NoteBox>
+        <span className="font-medium">Home delivery within Ibadan</span> — a flat{" "}
+        <Money amount={delivery.feeNgn} /> delivery fee is added to your total.
+      </NoteBox>
+    );
+  }
+  if (delivery.zone === "oyo_manual") {
+    return (
+      <NoteBox>
+        You’re outside Ibadan in Oyo State. {MANUAL_ZONE_NOTE}
+      </NoteBox>
+    );
+  }
+  if (delivery.zone === "manual") {
+    return <NoteBox>{MANUAL_ZONE_NOTE}</NoteBox>;
   }
   if (delivery.zone === "gig" && delivery.options.length > 0) {
     return (
@@ -340,21 +359,24 @@ export default function CheckoutPage() {
     phone: "",
     address: "",
     apartment: "",
-    city: "",
-    state: "",
-    stateId: null,
-    zip: "",
     country: "Nigeria",
+    countryCode: "NG",
+    state: "",
+    stateCode: "",
+    city: "",
+    zip: "",
     shippingMethod: "standard",
   });
 
-  // Delivery: states list + live GIG terminal options for the chosen state.
-  const [stateOptions, setStateOptions] = useState<StateOption[]>([]);
-  const [statesLoaded, setStatesLoaded] = useState(false);
+  // Cascading location data (offline country-state-city, via /api/geo).
+  const [countryOptions, setCountryOptions] = useState<GeoItem[]>([]);
+  const [stateOptions, setStateOptions] = useState<GeoItem[]>([]);
+  const [cityOptions, setCityOptions] = useState<string[]>([]);
   const [delivery, setDelivery] = useState<DeliveryState>({
     zone: null,
     options: [],
     selectedId: null,
+    feeNgn: 0,
     loading: false,
     error: "",
   });
@@ -422,19 +444,30 @@ export default function CheckoutPage() {
     };
   }, [refreshAvailability, items.length]);
 
-  // Load the list of states GIG serves (for the destination dropdown).
+  // Load countries once (for the country dropdown).
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/shipping/states");
+        const res = await fetch("/api/geo/countries");
         const data = await res.json();
-        if (!cancelled && Array.isArray(data.states))
-          setStateOptions(data.states);
+        if (cancelled || !Array.isArray(data.countries)) return;
+        setCountryOptions(data.countries);
+        // Match a prefilled country NAME to its code (default is already Nigeria/NG).
+        setShipping((prev) =>
+          prev.countryCode || !prev.country
+            ? prev
+            : {
+                ...prev,
+                countryCode:
+                  data.countries.find(
+                    (c: GeoItem) =>
+                      c.name.toLowerCase() === prev.country.trim().toLowerCase(),
+                  )?.code ?? prev.countryCode,
+              },
+        );
       } catch {
-        /* dropdown stays empty; manual fallback kicks in below */
-      } finally {
-        if (!cancelled) setStatesLoaded(true);
+        /* dropdown stays empty */
       }
     })();
     return () => {
@@ -442,42 +475,76 @@ export default function CheckoutPage() {
     };
   }, []);
 
-  // Map a prefilled state NAME (from a saved address) to its GIG StateId once states load.
+  // Load states when the country changes.
   useEffect(() => {
-    if (
-      shipping.stateId != null ||
-      !shipping.state ||
-      stateOptions.length === 0
-    )
-      return;
-    const match = stateOptions.find(
-      (s) => s.stateName.toLowerCase() === shipping.state.trim().toLowerCase(),
-    );
-    if (!match) return;
+    const code = shipping.countryCode;
     let cancelled = false;
-    // Deferred so the update runs after render, not synchronously in the effect body.
-    void Promise.resolve().then(() => {
-      if (!cancelled)
-        setShipping((prev) => ({ ...prev, stateId: match.stateId }));
-    });
+    (async () => {
+      if (!code) {
+        setStateOptions([]);
+        return;
+      }
+      try {
+        const res = await fetch(
+          `/api/geo/states?country=${encodeURIComponent(code)}`,
+        );
+        const data = await res.json();
+        if (cancelled || !Array.isArray(data.states)) return;
+        setStateOptions(data.states);
+        // Match a prefilled state NAME to its code.
+        setShipping((prev) =>
+          prev.stateCode || !prev.state
+            ? prev
+            : {
+                ...prev,
+                stateCode:
+                  data.states.find(
+                    (s: GeoItem) =>
+                      s.name.toLowerCase() === prev.state.trim().toLowerCase(),
+                  )?.code ?? prev.stateCode,
+              },
+        );
+      } catch {
+        /* keep empty */
+      }
+    })();
     return () => {
       cancelled = true;
     };
-  }, [stateOptions, shipping.state, shipping.stateId]);
+  }, [shipping.countryCode]);
 
-  // Fetch live delivery options whenever the destination state (or cart) changes.
+  // Load cities when the state changes.
   useEffect(() => {
-    const stateId = shipping.stateId;
+    const country = shipping.countryCode;
+    const state = shipping.stateCode;
     let cancelled = false;
     (async () => {
-      if (stateId == null) {
-        setDelivery({
-          zone: null,
-          options: [],
-          selectedId: null,
-          loading: false,
-          error: "",
-        });
+      if (!country || !state) {
+        setCityOptions([]);
+        return;
+      }
+      try {
+        const res = await fetch(
+          `/api/geo/cities?country=${encodeURIComponent(country)}&state=${encodeURIComponent(state)}`,
+        );
+        const data = await res.json();
+        if (!cancelled && Array.isArray(data.cities)) setCityOptions(data.cities);
+      } catch {
+        /* keep empty */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [shipping.countryCode, shipping.stateCode]);
+
+  // Fetch the delivery quote whenever the destination (or cart) changes.
+  useEffect(() => {
+    const { country, state, city } = shipping;
+    let cancelled = false;
+    (async () => {
+      if (!country || !state || !city) {
+        setDelivery({ zone: null, options: [], selectedId: null, feeNgn: 0, loading: false, error: "" });
         return;
       }
       setDelivery((d) => ({ ...d, loading: true, error: "" }));
@@ -485,68 +552,47 @@ export default function CheckoutPage() {
         const res = await fetch("/api/shipping/quote", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ stateId, units: unitCount, subtotal }),
+          body: JSON.stringify({ country, state, city, units: unitCount, subtotal }),
         });
         const data = await res.json();
         if (cancelled) return;
         if (!res.ok) {
-          setDelivery({
-            zone: null,
-            options: [],
-            selectedId: null,
-            loading: false,
-            error: data.error ?? "Could not load delivery options.",
-          });
+          setDelivery({ zone: null, options: [], selectedId: null, feeNgn: 0, loading: false, error: data.error ?? "Could not load delivery options." });
           return;
         }
-        if (data.zone === "oyo") {
-          setDelivery({
-            zone: "oyo",
-            options: [],
-            selectedId: null,
+        if (data.zone === "gig") {
+          const options: DeliveryOption[] = (
+            Array.isArray(data.options) ? data.options : []
+          ).map((o: DeliveryOption) => ({
+            id: o.id,
+            stationName: o.stationName,
+            serviceCentreName: o.serviceCentreName,
+            address: o.address,
+            priceNgn: o.priceNgn,
+          }));
+          setDelivery((prev) => ({
+            zone: "gig",
+            options,
+            selectedId: options.find((o) => o.id === prev.selectedId)?.id ?? options[0]?.id ?? null,
+            feeNgn: 0,
             loading: false,
-            error: "",
-          });
-          return;
+            error: options.length ? "" : "No GIG terminals are available for this state yet.",
+          }));
+        } else if (data.zone === "ibadan_flat") {
+          setDelivery({ zone: "ibadan_flat", options: [], selectedId: null, feeNgn: Number(data.feeNgn) || 0, loading: false, error: "" });
+        } else {
+          setDelivery({ zone: data.zone === "oyo_manual" ? "oyo_manual" : "manual", options: [], selectedId: null, feeNgn: 0, loading: false, error: "" });
         }
-        const options: DeliveryOption[] = (
-          Array.isArray(data.options) ? data.options : []
-        ).map((o: DeliveryOption) => ({
-          id: o.id,
-          stationName: o.stationName,
-          serviceCentreName: o.serviceCentreName,
-          address: o.address,
-          priceNgn: o.priceNgn,
-        }));
-        setDelivery((prev) => ({
-          zone: "gig",
-          options,
-          // Keep the current selection if still offered, else default to the cheapest.
-          selectedId:
-            options.find((o) => o.id === prev.selectedId)?.id ??
-            options[0]?.id ??
-            null,
-          loading: false,
-          error: options.length
-            ? ""
-            : "No GIG terminals are available for this state yet.",
-        }));
       } catch {
-        if (!cancelled) {
-          setDelivery({
-            zone: null,
-            options: [],
-            selectedId: null,
-            loading: false,
-            error: "Could not load delivery options.",
-          });
-        }
+        if (!cancelled) setDelivery({ zone: null, options: [], selectedId: null, feeNgn: 0, loading: false, error: "Could not load delivery options." });
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [shipping.stateId, unitCount, subtotal]);
+    // Depends on the specific destination fields, not the whole shipping object.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shipping.country, shipping.state, shipping.city, unitCount, subtotal]);
 
   // Prefill from default saved address + profile when signed in
   useEffect(() => {
@@ -705,21 +751,27 @@ export default function CheckoutPage() {
       return sum;
     }, 0),
   );
-  // When GIG isn't configured (local/CI/preview), the states list is empty: fall back to the
-  // manual "arranged after order" model so checkout still works and nothing is charged for delivery.
-  const manualFallback = statesLoaded && stateOptions.length === 0;
-
   const selectedOption =
     delivery.zone === "gig"
       ? (delivery.options.find((o) => o.id === delivery.selectedId) ?? null)
       : null;
-  const shippingCost = selectedOption ? selectedOption.priceNgn : 0;
-  // Ready to continue once a state is chosen and (for GIG states) a terminal is selected.
+  const shippingCost =
+    delivery.zone === "gig"
+      ? (selectedOption?.priceNgn ?? 0)
+      : delivery.zone === "ibadan_flat"
+        ? delivery.feeNgn
+        : 0;
+  const hasDestination = Boolean(
+    shipping.country && shipping.state && shipping.city,
+  );
+  // Ready to continue once the destination is chosen and (for GIG) a terminal is selected.
   const deliveryReady =
-    manualFallback ||
-    (shipping.stateId != null &&
-      (delivery.zone === "oyo" ||
-        (delivery.zone === "gig" && Boolean(selectedOption))));
+    hasDestination &&
+    !delivery.loading &&
+    (delivery.zone === "ibadan_flat" ||
+      delivery.zone === "oyo_manual" ||
+      delivery.zone === "manual" ||
+      (delivery.zone === "gig" && Boolean(selectedOption)));
 
   const tax = Math.round(subtotal * 0.075);
   const total = Math.max(0, subtotal - discount + shippingCost + tax);
@@ -787,7 +839,6 @@ export default function CheckoutPage() {
             };
           }),
           shipping,
-          stateId: shipping.stateId,
           deliveryOptionId:
             delivery.zone === "gig" ? delivery.selectedId : null,
           paymentMethod,
@@ -996,10 +1047,12 @@ export default function CheckoutPage() {
                 stockBlocked={hasStockIssues}
                 stockChecking={!stockReady}
                 payError={payError}
+                countries={countryOptions}
                 states={stateOptions}
+                cities={cityOptions}
                 delivery={delivery}
                 deliveryReady={deliveryReady}
-                manualFallback={manualFallback}
+                hasDestination={hasDestination}
                 onSelectDelivery={(id) =>
                   setDelivery((d) => ({ ...d, selectedId: id }))
                 }
@@ -1028,6 +1081,7 @@ export default function CheckoutPage() {
                 total={total}
                 shippingCost={shippingCost}
                 selectedOption={selectedOption}
+                deliveryZone={delivery.zone}
                 paying={paying}
                 payError={payError}
                 onBack={() => setStep("payment")}
@@ -1065,10 +1119,12 @@ function ShippingForm({
   stockChecking,
   payError,
   headingRef,
+  countries,
   states,
+  cities,
   delivery,
   deliveryReady,
-  manualFallback,
+  hasDestination,
   onSelectDelivery,
 }: {
   headingRef: React.RefObject<HTMLHeadingElement | null>;
@@ -1079,10 +1135,12 @@ function ShippingForm({
   hasSavedAddress?: boolean;
   stockBlocked?: boolean;
   payError?: string;
-  states: StateOption[];
+  countries: GeoItem[];
+  states: GeoItem[];
+  cities: string[];
   delivery: DeliveryState;
   deliveryReady: boolean;
-  manualFallback: boolean;
+  hasDestination: boolean;
   onSelectDelivery: (id: string) => void;
 }) {
   const set =
@@ -1090,11 +1148,18 @@ function ShippingForm({
     (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
       onChange({ ...data, [key]: e.target.value });
 
-  const onStateSelect = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const id = Number(e.target.value) || null;
-    const name = states.find((s) => s.stateId === id)?.stateName ?? "";
-    onChange({ ...data, state: name, stateId: id });
+  const onCountrySelect = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const code = e.target.value;
+    const name = countries.find((c) => c.code === code)?.name ?? "";
+    onChange({ ...data, country: name, countryCode: code, state: "", stateCode: "", city: "" });
   };
+  const onStateSelect = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const code = e.target.value;
+    const name = states.find((s) => s.code === code)?.name ?? "";
+    onChange({ ...data, state: name, stateCode: code, city: "" });
+  };
+  const onCitySelect = (e: React.ChangeEvent<HTMLSelectElement>) =>
+    onChange({ ...data, city: e.target.value });
 
   return (
     <form
@@ -1193,38 +1258,54 @@ function ShippingForm({
             onChange={set("apartment")}
           />
         </Field>
-        <Field label="City" required>
-          <Input
+        <Field label="Country" required>
+          <Select
+            autoComplete="country-name"
+            value={data.countryCode}
+            onChange={onCountrySelect}
+          >
+            <option value="">Select your country</option>
+            {countries.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field
+          label="State / Province"
+          required
+          hint="Sets your delivery options."
+        >
+          <Select
+            autoComplete="address-level1"
+            value={data.stateCode}
+            onChange={onStateSelect}
+            disabled={states.length === 0}
+          >
+            <option value="">Select your state</option>
+            {states.map((s) => (
+              <option key={s.code} value={s.code}>
+                {s.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="City / Town" required>
+          <Select
             autoComplete="address-level2"
             value={data.city}
-            onChange={set("city")}
-          />
+            onChange={onCitySelect}
+            disabled={cities.length === 0}
+          >
+            <option value="">Select your city</option>
+            {cities.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </Select>
         </Field>
-        {manualFallback ? (
-          <Field label="State" required>
-            <Input
-              autoComplete="address-level1"
-              value={data.state}
-              onChange={set("state")}
-            />
-          </Field>
-        ) : (
-          <Field label="State" required hint="Sets your delivery options.">
-            <Select
-              autoComplete="address-level1"
-              value={data.stateId ?? ""}
-              onChange={onStateSelect}
-              className="capitalize"
-            >
-              <option value="">Select your state</option>
-              {states.map((s) => (
-                <option key={s.stateId} value={s.stateId}>
-                  {s.stateName.toLowerCase()}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        )}
         <Field label="Postal code (optional)">
           <Input
             autoComplete="postal-code"
@@ -1232,25 +1313,6 @@ function ShippingForm({
             value={data.zip}
             onChange={set("zip")}
           />
-        </Field>
-        <Field label="Country">
-          <Select
-            autoComplete="country-name"
-            value={data.country}
-            onChange={set("country")}
-          >
-            {[
-              "Nigeria",
-              "United States",
-              "United Kingdom",
-              "Canada",
-              "Australia",
-              "France",
-              "Germany",
-            ].map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </Select>
         </Field>
       </div>
 
@@ -1262,8 +1324,7 @@ function ShippingForm({
           Delivery
         </h3>
         <DeliverySection
-          manualFallback={manualFallback}
-          hasState={data.stateId != null}
+          hasDestination={hasDestination}
           delivery={delivery}
           onSelectDelivery={onSelectDelivery}
         />
@@ -1446,6 +1507,7 @@ function ReviewStep({
   total,
   shippingCost,
   selectedOption,
+  deliveryZone,
   paying,
   payError,
   onBack,
@@ -1463,6 +1525,7 @@ function ReviewStep({
   total: number;
   shippingCost: number;
   selectedOption: DeliveryOption | null;
+  deliveryZone: DeliveryZone | null;
   paying: boolean;
   payError: string;
   onBack: () => void;
@@ -1510,25 +1573,24 @@ function ReviewStep({
           </p>
           <p className="text-muted-foreground">{shipping.country}</p>
           {selectedOption ? (
-            <p
-              role="note"
-              className="mt-4 flex items-start gap-3 border border-navy/15 bg-secondary px-4 py-3 text-sm text-navy-deep"
-            >
-              <Truck aria-hidden className="mt-0.5 size-4 shrink-0 text-navy" />
-              <span>
-                <span className="font-medium">
-                  GIG Terminal Pickup — {selectedOption.serviceCentreName}
-                </span>
-                {selectedOption.address && (
-                  <>
-                    <br />
-                    {selectedOption.address}
-                  </>
-                )}
+            <NoteBox className="mt-4">
+              <span className="font-medium">
+                GIG Terminal Pickup — {selectedOption.serviceCentreName}
               </span>
-            </p>
+              {selectedOption.address && (
+                <>
+                  <br />
+                  {selectedOption.address}
+                </>
+              )}
+            </NoteBox>
+          ) : deliveryZone === "ibadan_flat" ? (
+            <NoteBox className="mt-4">
+              <span className="font-medium">Home delivery within Ibadan</span> —
+              flat <Money amount={shippingCost} /> delivery fee.
+            </NoteBox>
           ) : (
-            <DeliveryNotice className="mt-4" />
+            <NoteBox className="mt-4">{MANUAL_ZONE_NOTE}</NoteBox>
           )}
         </section>
 

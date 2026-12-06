@@ -27,16 +27,20 @@ export function AdminGigDelivery({ order, onChanged }: { order: Order; onChanged
   // Nothing to show for legacy orders without a delivery snapshot.
   if (!delivery) return null
 
-  // Manual (Oyo) orders are arranged by hand — no GIG action.
+  // Non-GIG zones: no GIG booking. Flat (Ibadan) is prepaid; manual zones need follow-up.
   if (delivery.provider !== "gig") {
+    const label =
+      delivery.provider === "flat"
+        ? `Ibadan flat delivery — ${formatCurrency(order.shippingCost)} paid at checkout. Fulfil via your Ibadan delivery process.`
+        : delivery.zone === "oyo_manual"
+          ? "Outside Ibadan (Oyo) — no fee charged yet. Follow up with the customer to arrange delivery and agree the fee."
+          : "Manual delivery — follow up with the customer to arrange delivery and agree the fee."
     return (
       <div className="border border-border p-5 space-y-2">
         <h2 className="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.15em]">
           <Truck className="size-3.5" /> Delivery
         </h2>
-        <p className="text-sm font-light text-muted-foreground">
-          Manual delivery (Oyo) — arrange with the customer directly.
-        </p>
+        <p className="text-sm font-light text-muted-foreground">{label}</p>
       </div>
     )
   }

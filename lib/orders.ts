@@ -13,8 +13,12 @@ export type OrderItem = {
 
 /** Delivery selection snapshot stored on the order (inside shipping_address JSON). */
 export type DeliveryInfo = {
-  provider: "manual" | "gig"
-  zone: "oyo" | "gig"
+  provider: "manual" | "gig" | "flat"
+  zone: "gig" | "ibadan_flat" | "oyo_manual" | "manual"
+  /** Manual zones: admin still needs to quote/arrange the delivery. */
+  needsQuote?: boolean
+  /** Flat zone (Ibadan): the flat fee charged. */
+  feeNgn?: number
   optionId?: string
   stationId?: number
   serviceCentreId?: number
@@ -23,6 +27,8 @@ export type DeliveryInfo = {
   address?: string
   /** Set after the shipment is booked with GIG (post-payment). */
   waybill?: string
+  /** Set if cancelling a booked shipment produced a GIG return waybill. */
+  returnWaybill?: string
 }
 
 export type ShippingAddress = {

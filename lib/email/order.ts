@@ -31,12 +31,14 @@ export async function sendOrderConfirmationIfNew(
       return
     }
 
-    // GIG orders paid for terminal pickup; manual (Oyo) orders are arranged after.
+    // Delivery line depends on the zone; manual zones use the default "we'll be in touch" line.
     const d = order.shippingAddress.delivery
-    const deliveryLine =
-      d?.provider === "gig"
-        ? `Your parcel will be sent to the ${d.serviceCentreName ?? "GIG"} terminal for pickup. We’ll share your waybill once it’s booked.`
-        : undefined
+    let deliveryLine: string | undefined
+    if (d?.provider === "gig") {
+      deliveryLine = `Your parcel will be sent to the ${d.serviceCentreName ?? "GIG"} terminal for pickup. We’ll share your waybill once it’s booked.`
+    } else if (d?.provider === "flat") {
+      deliveryLine = "Your order will be delivered within Ibadan."
+    }
 
     await sendOrderConfirmation({
       to,

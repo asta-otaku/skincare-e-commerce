@@ -1,18 +1,19 @@
 import { NextResponse } from "next/server"
-import { getGigTerminalOptions, resolveZone } from "@/lib/gig/shipping"
+import { getGigTerminalOptions } from "@/lib/gig/shipping"
 import { isGigConfigured, GigApiError, gigBaseUrl } from "@/lib/gig/client"
+import { resolveDeliveryZone, gigStateIdByName, deliveryConfig } from "@/lib/delivery/zones"
 import { clientIp, rateLimit, rateLimitResponse } from "@/lib/rate-limit"
 import { jsonError, readJsonObject } from "@/lib/api-guard"
 
 /**
- * Live delivery options for a destination.
+ * Live delivery options for a destination (country/state/city).
  *
- * Body: { stateId: number, units: number, subtotal: number }
- *   - Oyo (zone "oyo")  -> { zone: "oyo", options: [] }  (handled manually)
- *   - elsewhere         -> { zone: "gig", options: GigDeliveryOption[] }
+ *   - gig          -> { zone:"gig", options: GigDeliveryOption[] }
+ *   - ibadan_flat  -> { zone:"ibadan_flat", feeNgn }
+ *   - oyo_manual   -> { zone:"oyo_manual" }        (no fee; admin follows up)
+ *   - manual       -> { zone:"manual" }            (non-Nigeria / no GIG coverage)
  *
- * This is a quote for display only. The authoritative fee is recomputed server-side
- * at order creation (/api/orders), so a tampered quote cannot change what is charged.
+ * Quote for display only. /api/orders recomputes the fee authoritatively.
  */
 export async function POST(request: Request) {
   try {
@@ -20,20 +21,31 @@ export async function POST(request: Request) {
     const limited = await rateLimit(`shipping-quote:${ip}`, 30, 60_000)
     if (!limited.ok) return rateLimitResponse(limited.retryAfterSec)
 
-    if (!isGigConfigured()) return jsonError("Delivery pricing is unavailable.", 503)
-
     const raw = await readJsonObject(request, 8_000)
-    const stateId = Math.floor(Number(raw.stateId))
-    if (!Number.isFinite(stateId) || stateId <= 0) return jsonError("Select a valid state.", 400)
+    const country = String(raw.country ?? "").trim()
+    const state = String(raw.state ?? "").trim()
+    const city = String(raw.city ?? "").trim()
+    if (!country || !state) return jsonError("Select your country and state.", 400)
 
     const units = Math.min(9999, Math.max(1, Math.floor(Number(raw.units)) || 1))
     const subtotal = Math.max(0, Math.round(Number(raw.subtotal)) || 0)
 
-    if (resolveZone(stateId) === "oyo") {
-      return NextResponse.json({ zone: "oyo", options: [] })
+    const zone = resolveDeliveryZone({ country, state, city })
+
+    if (zone === "ibadan_flat") {
+      return NextResponse.json({ zone, feeNgn: deliveryConfig.flatIbadanFeeNgn() })
+    }
+    if (zone === "oyo_manual" || zone === "manual") {
+      return NextResponse.json({ zone })
     }
 
+    // zone === "gig": map the state to a GIG station, then price terminals.
+    if (!isGigConfigured()) return NextResponse.json({ zone: "manual" })
+    const stateId = await gigStateIdByName(state)
+    if (stateId == null) return NextResponse.json({ zone: "manual" }) // GIG doesn't serve it
+
     const options = await getGigTerminalOptions(stateId, { units, subtotalNgn: subtotal })
+    if (options.length === 0) return NextResponse.json({ zone: "manual" })
     return NextResponse.json({ zone: "gig", options })
   } catch (err) {
     const detail = err instanceof GigApiError ? `${err.status} ${err.message}` : err instanceof Error ? err.message : String(err)

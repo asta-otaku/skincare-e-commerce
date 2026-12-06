@@ -162,6 +162,22 @@ export default function AccountOrderDetailPage({ params }: { params: Promise<{ i
         </div>
       )}
 
+      {order.shippingAddress.delivery?.provider === "flat" && (
+        <div className="border border-border p-5 max-w-sm ml-auto">
+          <p className="text-xs font-light text-muted-foreground">
+            Home delivery within Ibadan. We’ll be in touch with the delivery details.
+          </p>
+        </div>
+      )}
+
+      {order.shippingAddress.delivery?.provider === "manual" && (
+        <div className="border border-border p-5 max-w-sm ml-auto">
+          <p className="text-xs font-light text-muted-foreground">
+            We’ll contact you to arrange delivery and share the fee.
+          </p>
+        </div>
+      )}
+
       <div className="border border-border p-5 space-y-2 max-w-sm ml-auto">
         <div className="flex justify-between text-sm">
           <span className="font-light text-muted-foreground">Subtotal</span>

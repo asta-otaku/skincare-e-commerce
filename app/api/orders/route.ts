@@ -15,9 +15,9 @@ import {
 } from "@/lib/products"
 import { bareDealId, dealSalePrice, isDealCartId } from "@/lib/deals"
 import { type CheckoutItem } from "@/lib/supabase/orders"
-import { isGigConfigured } from "@/lib/gig/client"
-import { GigApiError } from "@/lib/gig/client"
-import { parseGigOptionId, priceGigTerminalOption, resolveZone } from "@/lib/gig/shipping"
+import { isGigConfigured, GigApiError } from "@/lib/gig/client"
+import { parseGigOptionId, priceGigTerminalOption } from "@/lib/gig/shipping"
+import { resolveDeliveryZone, deliveryConfig } from "@/lib/delivery/zones"
 import { clientIp, rateLimit, rateLimitResponse } from "@/lib/rate-limit"
 import { getSiteUrl } from "@/lib/site"
 import { isMissingArchiveColumn, markArchiveColumnMissing } from "@/lib/supabase/archive-column"
@@ -49,9 +49,7 @@ type Body = {
   shipping: Shipping
   paymentMethod: PaymentMethod
   promoCodes: string[]
-  /** GIG StateId of the destination (from the checkout state dropdown). */
-  stateId: number | null
-  /** Chosen GIG terminal option id, e.g. "gig:4:540". Null for the Oyo/manual zone. */
+  /** Chosen GIG terminal option id, e.g. "gig:4:540". Null for non-GIG zones. */
   deliveryOptionId: string | null
 }
 
@@ -150,17 +148,12 @@ function parseBody(raw: Record<string, unknown>): Body {
     throw new ValidationError(PROMO_STACKING_ERROR)
   }
 
-  const stateId =
-    raw.stateId == null || raw.stateId === "" ? null : Math.floor(Number(raw.stateId))
-  if (stateId !== null && (!Number.isFinite(stateId) || stateId <= 0)) {
-    throw new ValidationError("Select a valid state.")
-  }
   const deliveryOptionId =
     typeof raw.deliveryOptionId === "string" && raw.deliveryOptionId.trim()
       ? raw.deliveryOptionId.trim().slice(0, 40)
       : null
 
-  return { items, shipping, paymentMethod: pm as PaymentMethod, promoCodes, stateId, deliveryOptionId }
+  return { items, shipping, paymentMethod: pm as PaymentMethod, promoCodes, deliveryOptionId }
 }
 
 type PricedLine = {
@@ -435,14 +428,23 @@ export async function POST(request: Request) {
     const unitCount = pricedLines.reduce((s, i) => s + i.quantity, 0)
 
     // Delivery fee, computed AUTHORITATIVELY server-side (client fee is never trusted):
-    //   - Oyo zone (or no state given): manual, no fee at checkout (quoted after order).
-    //   - elsewhere: the chosen GIG terminal option is re-priced live via /price/v3.
-    const zone = body.stateId ? resolveZone(body.stateId) : "oyo"
+    //   - ibadan_flat: flat Ibadan fee.
+    //   - gig:         the chosen GIG terminal option, re-priced live via /price/v3.
+    //   - oyo_manual / manual: no fee now; admin follows up on the price.
+    const zone = resolveDeliveryZone({
+      country: shipping.country,
+      state: shipping.state,
+      city: shipping.city,
+    })
     let shippingMethod = "manual"
     let shippingCost = 0
-    let delivery: Record<string, unknown> = { provider: "manual", zone }
+    let delivery: Record<string, unknown> = { provider: "manual", zone, needsQuote: true }
 
-    if (zone === "gig") {
+    if (zone === "ibadan_flat") {
+      shippingCost = deliveryConfig.flatIbadanFeeNgn()
+      shippingMethod = "flat:ibadan"
+      delivery = { provider: "flat", zone, feeNgn: shippingCost }
+    } else if (zone === "gig") {
       const parsed = body.deliveryOptionId ? parseGigOptionId(body.deliveryOptionId) : null
       if (!parsed) {
         throw new ValidationError("Choose a delivery option for your state.")
