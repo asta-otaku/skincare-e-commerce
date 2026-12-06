@@ -9,6 +9,20 @@ async function checkoutWithItem(page: Page) {
   await expect(page.getByRole("heading", { level: 2, name: "Shipping" })).toBeVisible()
 }
 
+/** Delivery quote for a Lagos address (mock mode has no GIG credentials). */
+async function mockLagosQuote(page: Page) {
+  await page.route("**/api/shipping/quote", (route: Route) =>
+    route.fulfill({
+      json: {
+        zone: "gig",
+        saleActive: false,
+        free: false,
+        options: [{ id: "gig:4:540", serviceCentreName: "Ikeja Terminal", address: "1 Ikeja Road", priceNgn: 3500 }],
+      },
+    }),
+  )
+}
+
 /** No test may ever create an order. */
 async function forbidOrders(page: Page) {
   const attempts: string[] = []
@@ -28,6 +42,7 @@ test.describe("checkout", () => {
 
   test("shipping form: labelled required fields block an incomplete form", async ({ page }) => {
     const orders = await forbidOrders(page)
+    await mockLagosQuote(page)
     await checkoutWithItem(page)
 
     const required = ["First name", "Last name", "Email", "Address", "City", "State"]
@@ -47,8 +62,9 @@ test.describe("checkout", () => {
     expect(await page.getByLabel("Email").first().evaluate((i: HTMLInputElement) => i.validity.typeMismatch)).toBe(true)
     await page.getByLabel("Email").first().fill("ada@example.test")
     await page.getByLabel(/^Address/).fill("1 Test Street")
-    await page.getByLabel("City").fill("Lagos")
-    await page.getByLabel("State").fill("Lagos")
+    // State and city are cascading dropdowns (offline geo data, served locally in mock mode).
+    await page.getByLabel(/State/).selectOption({ label: "Lagos" })
+    await page.getByLabel(/City/).selectOption({ label: "Ikeja" })
     expect(await form.evaluate((f: HTMLFormElement) => f.checkValidity())).toBe(true)
 
     // Mock mode reads stock from the mock catalogue, so a valid cart can continue.

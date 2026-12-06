@@ -2,20 +2,51 @@ import { test, expect, addPdpItemToCart, PDP_PATH } from "./fixtures"
 import type { Page, Route } from "@playwright/test"
 
 /**
- * Three delivery zones (lib/delivery/zones.ts):
- *   - Outside Oyo        -> GIG terminal pickup (live quote, fee at checkout)
- *   - Oyo + Ibadan metro -> flat Ibadan fee at checkout
- *   - Oyo, not Ibadan    -> manual follow-up, no fee at checkout
+ * Delivery at checkout (rules: lib/delivery/rules.ts; pure rule tests: delivery-rules.spec.ts):
+ *   - Oyo + an Ibadan LGA        -> owner's rider (sale flat fee, or Standard/Express)
+ *   - Rest of Nigeria (incl. Oyo) -> GIG terminal pickup, or the fallback price if GIG is down
+ *   - Outside Nigeria             -> manual follow-up, no fee at checkout
  * Geo + quote endpoints are mocked so these are deterministic regardless of config.
  */
-const NOTE = /Delivery options are shown at checkout/
-const FORBIDDEN = /free (standard )?(delivery|shipping)|express (delivery|shipping)|business days/i
+const NOTE = /Delivery options and fees are shown at checkout/
+// Pre-checkout pages must not promise free delivery (it depends on the address and the sale).
+const FORBIDDEN = /free (standard )?(delivery|shipping)/i
+
+type QuoteMock = (body: Record<string, unknown>) => Record<string, unknown>
 
 async function forbidOrders(page: Page) {
   await page.route("**/api/orders**", (route: Route) => route.abort())
 }
 
-async function mockGeoAndQuote(page: Page) {
+const GIG_LAGOS = {
+  zone: "gig",
+  saleActive: true,
+  free: false,
+  options: [
+    {
+      id: "gig:4:540",
+      provider: "gig",
+      stationId: 4,
+      stationName: "LAGOS",
+      serviceCentreId: 540,
+      serviceCentreName: "Ikeja Terminal",
+      address: "1 Ikeja Road, Lagos",
+      priceNgn: 3500,
+    },
+  ],
+}
+const IBADAN_SALE = {
+  zone: "ibadan",
+  saleActive: true,
+  free: false,
+  options: [{ id: "ibadan:sale", label: "Ibadan delivery", eta: "", feeNgn: 3000 }],
+}
+
+/** Default quote mock: Ibadan LGA -> sale flat fee, anything else in Nigeria -> GIG. */
+const defaultQuote: QuoteMock = body => (body.lga ? IBADAN_SALE : GIG_LAGOS)
+
+async function mockGeoAndQuote(page: Page, quote: QuoteMock = defaultQuote) {
+  const quoteBodies: Record<string, unknown>[] = []
   await page.route("**/api/geo/countries", (route: Route) =>
     route.fulfill({
       json: { countries: [{ code: "NG", name: "Nigeria" }, { code: "US", name: "United States" }] },
@@ -26,34 +57,25 @@ async function mockGeoAndQuote(page: Page) {
   )
   await page.route("**/api/geo/cities**", (route: Route) => {
     const state = new URL(route.request().url()).searchParams.get("state")
-    const cities =
-      state === "OY" ? ["Ibadan", "Ogbomoso", "Other (not listed)"] : ["Ikeja", "Other (not listed)"]
-    return route.fulfill({ json: { cities } })
+    if (state === "OY") {
+      return route.fulfill({
+        json: {
+          cities: ["Ogbomoso", "Oyo", "Other (not listed)"],
+          ibadanLgas: [
+            { lga: "Ibadan North", areas: ["Bodija", "Agodi"] },
+            { lga: "Akinyele", areas: ["Moniya", "Ojoo"] },
+          ],
+        },
+      })
+    }
+    return route.fulfill({ json: { cities: ["Ikeja", "Other (not listed)"] } })
   })
   await page.route("**/api/shipping/quote", (route: Route) => {
     const body = JSON.parse(route.request().postData() || "{}")
-    if (/oyo/i.test(body.state) && /ibadan/i.test(body.city)) {
-      return route.fulfill({ json: { zone: "ibadan_flat", feeNgn: 3000 } })
-    }
-    if (/oyo/i.test(body.state)) return route.fulfill({ json: { zone: "oyo_manual" } })
-    return route.fulfill({
-      json: {
-        zone: "gig",
-        options: [
-          {
-            id: "gig:4:540",
-            provider: "gig",
-            stationId: 4,
-            stationName: "LAGOS",
-            serviceCentreId: 540,
-            serviceCentreName: "Ikeja Terminal",
-            address: "1 Ikeja Road, Lagos",
-            priceNgn: 3500,
-          },
-        ],
-      },
-    })
+    quoteBodies.push(body)
+    return route.fulfill({ json: quote(body) })
   })
+  return quoteBodies
 }
 
 const naira = (text: string) => Number(text.replace(/[^0-9]/g, ""))
@@ -69,6 +91,22 @@ async function selectDestination(page: Page, state: string, city: string) {
   await page.getByLabel("Country").selectOption({ label: "Nigeria" })
   await page.getByLabel(/State/).selectOption({ label: state })
   await page.getByLabel(/City/).selectOption({ label: city })
+}
+
+async function selectIbadan(page: Page, lga: string, area: string) {
+  await page.getByLabel("Country").selectOption({ label: "Nigeria" })
+  await page.getByLabel(/State/).selectOption({ label: "Oyo" })
+  await page.getByLabel("Local government area").selectOption({ label: lga })
+  await page.getByRole("combobox", { name: "Area", exact: true }).selectOption({ label: area })
+}
+
+async function startCheckout(page: Page, quote?: QuoteMock) {
+  const bodies = await mockGeoAndQuote(page, quote)
+  await forbidOrders(page)
+  await addPdpItemToCart(page)
+  await page.goto("/checkout")
+  await fillContact(page)
+  return bodies
 }
 
 const totalsRegion = (page: Page) => page.getByRole("region", { name: "Order total" })
@@ -103,51 +141,82 @@ test.describe("delivery wording and checkout", () => {
     await expect(page.getByRole("dialog", { name: /Your cart/ }).getByText(NOTE)).toBeVisible()
   })
 
-  test("Oyo + Ibadan: flat fee added to the total", async ({ page }) => {
+  test("FAQs show the delivery times", async ({ page }) => {
+    await page.goto("/faq")
+    const main = page.getByRole("main")
+    await expect(main).toContainText("Standard delivery takes 2 to 5 working days")
+    await expect(main).toContainText("Express arrives the same or next working day")
+    await expect(main).toContainText("Delivery to other states takes 2 to 5 working days")
+  })
+
+  test("Ibadan during the sale: flat fee added to the total", async ({ page }) => {
     test.slow()
-    await mockGeoAndQuote(page)
-    await forbidOrders(page)
-    await addPdpItemToCart(page)
-    await page.goto("/checkout")
-    await fillContact(page)
-    await selectDestination(page, "Oyo", "Ibadan")
-    await expect(page.getByText(/Home delivery within Ibadan/)).toBeVisible()
+    const bodies = await startCheckout(page)
+    await selectIbadan(page, "Ibadan North", "Bodija")
+    await expect(page.getByText(/delivered to your address by our rider/i)).toBeVisible()
     await gotoReview(page)
 
+    expect(bodies.at(-1)).toMatchObject({ state: "Oyo", lga: "Ibadan North" })
     const subtotal = naira(await value(page, "Subtotal").innerText())
     const delivery = naira(await value(page, "Delivery").innerText())
     const vat = naira(await value(page, "VAT").innerText())
     const total = naira(await value(page, "Total").innerText())
     expect(delivery).toBe(3000)
     expect(total).toBe(subtotal + 3000 + vat)
+    await expect(page.getByRole("main")).toContainText("Bodija, Ibadan North")
   })
 
-  test("Oyo, not Ibadan: manual follow-up, no fee", async ({ page }) => {
+  test("Ibadan over the threshold: Delivery shows Free", async ({ page }) => {
     test.slow()
-    await mockGeoAndQuote(page)
-    await forbidOrders(page)
-    await addPdpItemToCart(page)
-    await page.goto("/checkout")
-    await fillContact(page)
-    await selectDestination(page, "Oyo", "Ogbomoso")
-    await expect(page.getByText(/contact you after your order/i)).toBeVisible()
+    await startCheckout(page, () => ({
+      ...IBADAN_SALE,
+      free: true,
+      options: [{ ...IBADAN_SALE.options[0], feeNgn: 0 }],
+    }))
+    await selectIbadan(page, "Akinyele", "Other area in this LGA")
+    await expect(page.getByText(/qualifies for free delivery/i)).toBeVisible()
     await gotoReview(page)
 
-    const totals = totalsRegion(page)
-    await expect(totals).toContainText("Arranged after order")
+    await expect(value(page, "Delivery")).toHaveText("Free")
     const subtotal = naira(await value(page, "Subtotal").innerText())
     const vat = naira(await value(page, "VAT").innerText())
     const total = naira(await value(page, "Total").innerText())
     expect(total).toBe(subtotal + vat)
   })
 
+  test("Ibadan after the sale: choose Standard or Express", async ({ page }) => {
+    test.slow()
+    await startCheckout(page, () => ({
+      zone: "ibadan",
+      saleActive: false,
+      free: false,
+      options: [
+        { id: "ibadan:standard", label: "Standard", eta: "2 to 5 working days", feeNgn: 1500 },
+        { id: "ibadan:express", label: "Express", eta: "Same or next working day", feeNgn: 3500 },
+      ],
+    }))
+    await selectIbadan(page, "Ibadan North", "Agodi")
+    await expect(page.getByText("2 to 5 working days")).toBeVisible()
+    await page.getByRole("radio", { name: /Express/ }).check()
+    await gotoReview(page)
+
+    expect(naira(await value(page, "Delivery").innerText())).toBe(3500)
+  })
+
+  test("Elsewhere in Oyo State: priced with GIG, not Ibadan rates", async ({ page }) => {
+    test.slow()
+    const bodies = await startCheckout(page)
+    await page.getByLabel("Country").selectOption({ label: "Nigeria" })
+    await page.getByLabel(/State/).selectOption({ label: "Oyo" })
+    await page.getByLabel("Local government area").selectOption({ label: "Elsewhere in Oyo State" })
+    await page.getByLabel(/City/).selectOption({ label: "Ogbomoso" })
+    await expect(page.getByText(/Ikeja Terminal/)).toBeVisible()
+    expect(bodies.at(-1)).toMatchObject({ state: "Oyo", lga: "" })
+  })
+
   test("Outside Oyo: GIG terminal pickup adds a fee", async ({ page }) => {
     test.slow()
-    await mockGeoAndQuote(page)
-    await forbidOrders(page)
-    await addPdpItemToCart(page)
-    await page.goto("/checkout")
-    await fillContact(page)
+    await startCheckout(page)
     await selectDestination(page, "Lagos", "Ikeja")
     await expect(page.getByText(/Ikeja Terminal/)).toBeVisible()
     await gotoReview(page)
@@ -159,5 +228,20 @@ test.describe("delivery wording and checkout", () => {
     expect(delivery).toBe(3500)
     expect(total).toBe(subtotal + 3500 + vat)
     await expect(page.getByRole("main").getByText(/Ikeja Terminal/)).toBeVisible()
+  })
+
+  test("GIG unavailable: the fallback price is offered", async ({ page }) => {
+    test.slow()
+    await startCheckout(page, () => ({
+      zone: "gig",
+      saleActive: true,
+      free: false,
+      options: [],
+      fallback: { id: "gig:fallback", label: "GIG delivery", eta: "2 to 5 working days", feeNgn: 4500 },
+    }))
+    await selectDestination(page, "Lagos", "Ikeja")
+    await expect(page.getByText(/confirm your nearest GIG terminal/i)).toBeVisible()
+    await gotoReview(page)
+    expect(naira(await value(page, "Delivery").innerText())).toBe(4500)
   })
 })

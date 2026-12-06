@@ -20,6 +20,20 @@ import {
 const NAVY: [number, number, number] = [31, 37, 56]
 
 /** No test may ever create an order. */
+/** Delivery quote for a Lagos address (mock mode has no GIG credentials). */
+async function mockLagosQuote(page: Page) {
+  await page.route("**/api/shipping/quote", (route: Route) =>
+    route.fulfill({
+      json: {
+        zone: "gig",
+        saleActive: false,
+        free: false,
+        options: [{ id: "gig:4:540", serviceCentreName: "Ikeja Terminal", address: "1 Ikeja Road", priceNgn: 3500 }],
+      },
+    }),
+  )
+}
+
 async function forbidOrders(page: Page) {
   const attempts: string[] = []
   await page.route("**/api/orders**", (route: Route) => {
@@ -166,6 +180,7 @@ test.describe("must fix", () => {
   test("6. checkout steps move focus to the new step heading (shipping → payment → review, never submitted)", async ({ page }) => {
     test.slow() // several page loads
     const orders = await forbidOrders(page)
+    await mockLagosQuote(page)
     await addPdpItemToCart(page)
     // Records any frame that showed the empty state or a stock warning while the cart loaded.
     await page.addInitScript(() => {
@@ -180,20 +195,21 @@ test.describe("must fix", () => {
     })
     await page.goto("/checkout")
 
-    const cont = page.getByRole("button", { name: "Continue to payment" })
-    await expect(cont).toBeEnabled()
     await page.getByLabel("First name").fill("Ada")
     await page.getByLabel("Last name").fill("Test")
     await page.getByLabel("Email").first().fill("ada@example.test")
     await page.getByLabel(/^Address/).fill("1 Test Street")
-    await page.getByLabel("City").fill("Lagos")
-    await page.getByLabel("State").fill("Lagos")
+    // State and city are cascading dropdowns; the delivery option must load before continuing.
+    await page.getByLabel(/State/).selectOption({ label: "Lagos" })
+    await page.getByLabel(/City/).selectOption({ label: "Ikeja" })
+    const cont = page.getByRole("button", { name: "Continue to payment" })
+    await expect(cont).toBeEnabled()
     await cont.click()
 
     await expect(page.getByRole("heading", { level: 2, name: "Payment" })).toBeFocused()
     await page.getByRole("button", { name: "Review order" }).click()
     await expect(page.getByRole("heading", { level: 2, name: "Review your order" })).toBeFocused()
-    await expect(page.getByText("1 Test Street, Lagos, Lagos")).toBeVisible()
+    await expect(page.getByText("1 Test Street, Ikeja, Lagos")).toBeVisible()
     await expect(page.getByRole("button", { name: /^Pay/ })).toBeEnabled()
 
     await page.getByRole("button", { name: "Back" }).click()
