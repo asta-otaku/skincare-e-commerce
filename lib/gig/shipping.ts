@@ -1,9 +1,8 @@
 /**
  * Delivery orchestration: zones, origin config, and GIG terminal-pickup options.
  *
- * Which addresses use GIG is decided in lib/delivery/rules.ts (everything in Nigeria
- * outside the owner's Ibadan LGA list, including the rest of Oyo State). This module
- * only prices GIG terminal pickup, live via /price/v3.
+ * Which addresses use GIG is decided in lib/delivery/rules.ts (Nigerian states other than
+ * Oyo). This module prices GIG terminal pickup and home delivery, live via /price/v3.
  */
 
 import { priceShipment } from "./pricing"

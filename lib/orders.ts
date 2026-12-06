@@ -19,6 +19,10 @@ export type DeliveryInfo = {
   zone: "ibadan" | "gig" | "manual" | "ibadan_flat" | "oyo_manual"
   /** Manual zones: admin still needs to quote/arrange the delivery. */
   needsQuote?: boolean
+  /** Why delivery is arranged after the order. */
+  reason?: "oyo_outside_ibadan" | "outside_nigeria" | "gig_unavailable"
+  /** gig_unavailable: the GIG option the customer had picked, if any. */
+  requestedOptionId?: string
   /** Fee charged at checkout (0 when free). */
   feeNgn?: number
   /** Free delivery applied (sale rules). */

@@ -1,11 +1,36 @@
 "use client"
 
 import { useState } from "react"
-import { Truck, PackageCheck, Copy, Check, RefreshCw, X } from "lucide-react"
+import { Truck, PackageCheck, Copy, Check, RefreshCw, X, Mail } from "lucide-react"
 import type { Order } from "@/lib/orders"
 
 function formatCurrency(n: number) {
   return new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", minimumFractionDigits: 0 }).format(n)
+}
+
+/**
+ * A pre-filled follow-up email for orders whose delivery is arranged after checkout. Opens in
+ * the admin's own mail app (owner decision, Dec 2026: she contacts the customer herself).
+ */
+function followUpMailto(order: Order): string {
+  const d = order.shippingAddress.delivery
+  const a = order.shippingAddress
+  const firstName = order.customer.name.split(" ")[0] || "there"
+  const address = [a.address, a.apartment, a.city, a.state].filter(Boolean).join(", ")
+  const body = [
+    `Hi ${firstName},`,
+    "",
+    `Thank you for your order ${order.reference} with HAYDA SKINCo.`,
+    "",
+    d?.free
+      ? `We're arranging delivery to ${address}. Delivery is free with our sale. We'll confirm when your order is on its way.`
+      : `We're arranging delivery to ${address}. The delivery fee is ₦____ and it should arrive in about ____ working days. Please reply to confirm, and we'll share how to pay the fee.`,
+    "",
+    "Kind regards,",
+    "HAYDA SKINCo.",
+  ].join("\n")
+  const subject = `Delivery for your order ${order.reference}`
+  return `mailto:${encodeURIComponent(order.customer.email ?? "")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
 }
 
 type TrackLatest = { status: string; reason?: string; at?: string } | null
@@ -40,15 +65,32 @@ export function AdminGigDelivery({ order, onChanged }: { order: Order; onChanged
           ? `${delivery.label ?? "Ibadan delivery"} by your rider — ${fee}.${delivery.eta ? ` Promised: ${delivery.eta.toLowerCase()}.` : ""} Area: ${[delivery.area, delivery.lga].filter(Boolean).join(", ")}${delivery.areaListed === false ? " (not on the area list; check the address line)" : ""}.`
           : delivery.provider === "flat"
         ? `Ibadan flat delivery — ${formatCurrency(order.shippingCost)} paid at checkout. Fulfil via your Ibadan delivery process.`
-        : delivery.zone === "oyo_manual"
-          ? "Outside Ibadan (Oyo) — no fee charged yet. Follow up with the customer to arrange delivery and agree the fee."
-          : "Manual delivery — follow up with the customer to arrange delivery and agree the fee."
+        : delivery.zone === "oyo_manual" || delivery.reason === "oyo_outside_ibadan"
+          ? "Oyo State, outside Ibadan — no delivery fee charged. Contact the customer to arrange delivery."
+          : delivery.reason === "gig_unavailable"
+            ? "GIG couldn’t price this address at checkout — no delivery fee charged. Contact the customer to arrange delivery."
+            : "Delivery arranged after the order — no delivery fee charged. Contact the customer to arrange delivery."
+    const manual = delivery.provider === "manual"
+    const freeNote =
+      manual && delivery.free
+        ? "This order qualifies for free delivery under the sale: don’t charge the customer for delivery."
+        : null
+    const followUp = manual && order.customer.email ? followUpMailto(order) : null
     return (
       <div className="border border-border p-5 space-y-2">
         <h2 className="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.15em]">
           <Truck className="size-3.5" /> Delivery
         </h2>
         <p className="text-sm font-light text-muted-foreground">{label}</p>
+        {freeNote && <p className="text-sm font-medium text-success">{freeNote}</p>}
+        {followUp && (
+          <a
+            href={followUp}
+            className="inline-flex items-center gap-2 border border-border px-4 py-2.5 text-xs font-medium uppercase tracking-[0.15em] hover:border-foreground"
+          >
+            <Mail className="size-3.5" /> Email customer about delivery
+          </a>
+        )}
       </div>
     )
   }

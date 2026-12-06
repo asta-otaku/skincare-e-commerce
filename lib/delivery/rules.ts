@@ -6,10 +6,13 @@
  *     Sale on:  one option, the flat sale fee; free when the original-price items total
  *               is MORE than the Ibadan threshold.
  *     Sale off: Standard or Express (owner's rider), shopper chooses.
- *   Zone "gig": every other Nigerian address, including the rest of Oyo State.
- *     Live GIG rate (terminal pickup), or the owner's fallback price if GIG is down.
+ *   Zone "gig": every other Nigerian state (not Oyo).
+ *     Live GIG rate (home delivery or terminal pickup); the owner's fallback price if GIG
+ *     is down and she has set one.
  *     Sale on: free when the original-price items total is MORE than the other-states threshold.
- *   Zone "manual": outside Nigeria. No fee at checkout; the owner follows up.
+ *   Zone "manual": the rest of Oyo State (owner decision, Dec 2026: GIG only has an Ibadan
+ *     station there), outside Nigeria, and anywhere GIG can't price (not served, API down,
+ *     no fallback set). No fee at checkout; the owner contacts the customer to arrange it.
  *
  * "Original-price items total" = each line's regular (pre-sale) unit price x quantity,
  * before sale prices, volume tiers and discount codes. Delivery is not part of it.
@@ -71,7 +74,7 @@ export function resolveZone(
   settings: DeliverySettings,
 ): DeliveryZone {
   if (!isNigeria(loc.country)) return "manual"
-  if (isOyoState(loc.state) && findIbadanLga(settings, loc.lga ?? "")) return "ibadan"
+  if (isOyoState(loc.state)) return findIbadanLga(settings, loc.lga ?? "") ? "ibadan" : "manual"
   return "gig"
 }
 
@@ -86,6 +89,24 @@ export function isFreeDelivery(
   const threshold =
     zone === "ibadan" ? settings.sale.ibadanFreeAboveNgn : settings.sale.otherFreeAboveNgn
   return originalItemsTotalNgn > threshold
+}
+
+/**
+ * A Nigerian order arranged after checkout (rest of Oyo, or GIG unavailable) that the sale
+ * would make free. Nothing is charged at checkout either way; this tells the owner not to
+ * charge for delivery when she follows up.
+ */
+export function manualQualifiesForFree(
+  country: string,
+  originalItemsTotalNgn: number,
+  settings: DeliverySettings,
+  now: Date = new Date(),
+): boolean {
+  return (
+    isNigeria(country) &&
+    isSaleActive(settings, now) &&
+    originalItemsTotalNgn > settings.sale.otherFreeAboveNgn
+  )
 }
 
 /** Ibadan rider options for this cart, fees already applied. */

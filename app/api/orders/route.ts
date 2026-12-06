@@ -32,6 +32,8 @@ import {
   gigFallbackFee,
   ibadanOptions,
   isFreeDelivery,
+  isNigeria,
+  manualQualifiesForFree,
   resolveZone,
 } from "@/lib/delivery/rules"
 import { allowedSkuPrices, dealOriginalUnit, productOriginalUnit } from "@/lib/delivery/original-total"
@@ -454,11 +456,27 @@ export async function POST(request: Request) {
     )
     const free = isFreeDelivery(zone, originalTotal, settings, now)
     const optionId = body.deliveryOptionId ?? ""
-    let shippingMethod = "manual"
-    let shippingCost = 0
-    let delivery: Record<string, unknown> = { provider: "manual", zone, needsQuote: true }
     const DELIVERY_CHANGED =
       "Delivery options have changed. Please choose your delivery option again."
+
+    // "Arranged after order" (owner decision, Dec 2026): the rest of Oyo State, outside
+    // Nigeria, and anywhere GIG can't price. No fee now; the owner contacts the customer.
+    // `free`: the sale would make it free, so she shouldn't charge for it.
+    type ManualReason = "oyo_outside_ibadan" | "outside_nigeria" | "gig_unavailable"
+    const manualDelivery = (reason: ManualReason, extra: Record<string, unknown> = {}) => ({
+      provider: "manual",
+      zone: "manual",
+      needsQuote: true,
+      reason,
+      free: manualQualifiesForFree(shipping.country, originalTotal, settings, now),
+      ...extra,
+    })
+
+    let shippingMethod = "manual"
+    let shippingCost = 0
+    let delivery: Record<string, unknown> = manualDelivery(
+      isNigeria(shipping.country) ? "oyo_outside_ibadan" : "outside_nigeria",
+    )
 
     if (zone === "ibadan") {
       const lga = findIbadanLga(settings, shipping.lga)
@@ -479,84 +497,73 @@ export async function POST(request: Request) {
         areaListed: Boolean(lga?.areas.some(a => a.toLowerCase() === shipping.area.toLowerCase())),
       }
     } else if (zone === "gig") {
-      if (optionId === GIG_FALLBACK_OPTION) {
-        // Shown only when GIG couldn't be priced at checkout. The owner books the waybill
-        // herself (no automatic booking), so she confirms the terminal with the customer.
-        const fee = free ? 0 : gigFallbackFee(settings, shipping.state)
-        if (fee == null) throw new ValidationError(DELIVERY_CHANGED)
-        shippingCost = fee
-        shippingMethod = GIG_FALLBACK_OPTION
-        delivery = { provider: "gig", zone, optionId, fallback: true, feeNgn: fee, free }
-      } else if (optionId === GIG_HOME_OPTION) {
-        // Home delivery: re-priced from the address (never from client data).
-        const base = { provider: "gig", zone, optionId, mode: "home", free }
-        try {
+      const cart = { units: unitCount, subtotalNgn: subtotal }
+      const ownerFallback = gigFallbackFee(settings, shipping.state)
+      // Checkout had no GIG price for this address (GIG down or not serving the state).
+      const gigUnavailable = (requestedOptionId?: string) =>
+        manualDelivery("gig_unavailable", requestedOptionId ? { requestedOptionId } : {})
+
+      try {
+        if (!optionId) {
+          delivery = gigUnavailable()
+        } else if (optionId === GIG_FALLBACK_OPTION) {
+          // The owner's own fallback price; she confirms the terminal with the customer.
+          if (ownerFallback == null) {
+            delivery = gigUnavailable(optionId)
+          } else {
+            shippingCost = free ? 0 : ownerFallback
+            shippingMethod = GIG_FALLBACK_OPTION
+            delivery = { provider: "gig", zone, optionId, fallback: true, feeNgn: shippingCost, free }
+          }
+        } else if (optionId === GIG_HOME_OPTION) {
+          // Home delivery: re-priced from the address (never from client data).
           if (!isGigConfigured()) throw new GigApiError("GIG is not configured", 503)
           const stateId = await gigStateIdByName(shipping.state)
           const location = approxNigeriaLocation(shipping.state, shipping.city)
-          const quote =
-            stateId != null && location
-              ? await priceGigHomeDelivery(stateId, location, { units: unitCount, subtotalNgn: subtotal })
-              : null
-          if (!quote) throw new ValidationError(DELIVERY_CHANGED)
+          const quote = stateId != null && location ? await priceGigHomeDelivery(stateId, location, cart) : null
+          if (!quote) throw new GigApiError("GIG home delivery is unavailable for this address", 404)
           shippingCost = free ? 0 : quote.priceNgn
           shippingMethod = GIG_HOME_OPTION
           delivery = {
-            ...base,
+            provider: "gig",
+            zone,
+            optionId,
+            mode: "home",
+            free,
             feeNgn: shippingCost,
             ...(free ? { gigRateNgn: quote.priceNgn } : {}),
             stationId: quote.stationId,
             stationName: quote.stationName,
           }
-        } catch (err) {
-          if (err instanceof ValidationError) throw err
-          const msg = err instanceof GigApiError ? err.message : "Could not price delivery"
-          console.error("[orders] GIG home pricing:", msg)
-          if (!free) {
-            return jsonError("Could not price delivery for your address. Please try again.", 502)
-          }
-          shippingCost = 0
-          shippingMethod = GIG_HOME_OPTION
-          delivery = { ...base, feeNgn: 0 }
-        }
-      } else {
-        const parsed = optionId ? parseGigOptionId(optionId) : null
-        if (!parsed) throw new ValidationError("Choose a delivery option for your state.")
-        shippingMethod = optionId
-        const base = {
-          provider: "gig",
-          zone,
-          optionId,
-          stationId: parsed.stationId,
-          serviceCentreId: parsed.serviceCentreId,
-          free,
-        }
-        try {
+        } else {
+          const parsed = parseGigOptionId(optionId)
+          if (!parsed) throw new ValidationError(DELIVERY_CHANGED)
           if (!isGigConfigured()) throw new GigApiError("GIG is not configured", 503)
-          const quote = await priceGigTerminalOption(parsed.stationId, parsed.serviceCentreId, {
-            units: unitCount,
-            subtotalNgn: subtotal,
-          })
+          const quote = await priceGigTerminalOption(parsed.stationId, parsed.serviceCentreId, cart)
           shippingCost = free ? 0 : quote.priceNgn
+          shippingMethod = optionId
           delivery = {
-            ...base,
+            provider: "gig",
+            zone,
+            optionId,
+            stationId: parsed.stationId,
+            serviceCentreId: parsed.serviceCentreId,
+            free,
             feeNgn: shippingCost,
             ...(free ? { gigRateNgn: quote.priceNgn } : {}),
             stationName: quote.stationName,
             serviceCentreName: quote.serviceCentreName,
             address: quote.address,
           }
-        } catch (err) {
-          const msg = err instanceof GigApiError ? err.message : "Could not price delivery"
-          console.error("[orders] GIG pricing:", msg)
-          if (free) {
-            // Free either way: keep the chosen terminal ids; the owner sees the rest in GIG.
-            shippingCost = 0
-            delivery = { ...base, feeNgn: 0 }
-          } else {
-            return jsonError("Could not price delivery for your address. Please try again.", 502)
-          }
         }
+      } catch (err) {
+        if (err instanceof ValidationError) throw err
+        // GIG failed between the quote and the order: arrange it after the order instead.
+        const msg = err instanceof Error ? err.message : String(err)
+        console.error("[orders] GIG pricing:", msg)
+        shippingCost = 0
+        shippingMethod = "manual"
+        delivery = gigUnavailable(optionId)
       }
     }
 

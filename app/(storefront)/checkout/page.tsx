@@ -304,6 +304,8 @@ function NoteBox({
 
 const MANUAL_ZONE_NOTE =
   "We’ll contact you after your order to arrange delivery and share the fee — nothing is charged for delivery now.";
+const MANUAL_ZONE_FREE_NOTE =
+  "Your order qualifies for free delivery. We’ll contact you after your order to arrange it.";
 
 /** Delivery options block on the shipping step, by zone. */
 function DeliverySection({
@@ -341,7 +343,9 @@ function DeliverySection({
     );
   }
   if (delivery.zone === "manual") {
-    return <NoteBox>{MANUAL_ZONE_NOTE}</NoteBox>;
+    return (
+      <NoteBox>{delivery.free ? MANUAL_ZONE_FREE_NOTE : MANUAL_ZONE_NOTE}</NoteBox>
+    );
   }
   if (delivery.options.length > 0) {
     return (
@@ -687,7 +691,7 @@ export default function CheckoutPage() {
             error: options.length ? "" : "No delivery options are available for this address yet.",
           }));
         } else {
-          setDelivery({ ...EMPTY_DELIVERY, zone: "manual" });
+          setDelivery({ ...EMPTY_DELIVERY, zone: "manual", free: Boolean(data.free) });
         }
       } catch {
         if (!cancelled) setDelivery({ ...EMPTY_DELIVERY, error: "Could not load delivery options." });
@@ -861,7 +865,9 @@ export default function CheckoutPage() {
     delivery.options.find((o) => o.id === delivery.selectedId) ?? null;
   const shippingCost = selectedOption?.feeNgn ?? 0;
   /** "Delivery: Free" in the summaries (a chosen option with no fee). */
-  const deliveryFree = Boolean(selectedOption) && shippingCost === 0;
+  const deliveryFree =
+    (Boolean(selectedOption) && shippingCost === 0) ||
+    (delivery.zone === "manual" && delivery.free);
   // Ready to continue once the destination is chosen and (outside the manual zone) an option is selected.
   const deliveryReady =
     hasDestination &&
@@ -1757,7 +1763,9 @@ function ReviewStep({
               )}
             </NoteBox>
           ) : (
-            <NoteBox className="mt-4">{MANUAL_ZONE_NOTE}</NoteBox>
+            <NoteBox className="mt-4">
+              {deliveryFree ? MANUAL_ZONE_FREE_NOTE : MANUAL_ZONE_NOTE}
+            </NoteBox>
           )}
         </section>
 

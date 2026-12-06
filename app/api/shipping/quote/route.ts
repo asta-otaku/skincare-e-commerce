@@ -16,6 +16,7 @@ import {
   gigFallbackFee,
   ibadanOptions,
   isFreeDelivery,
+  manualQualifiesForFree,
   resolveZone,
   type DeliveryOption,
 } from "@/lib/delivery/rules"
@@ -32,7 +33,8 @@ import { jsonError, readJsonObject } from "@/lib/api-guard"
  *             terminal pickup, plus home delivery to the town when GIG can price it)
  *             or { ..., fallback: DeliveryOption }  when GIG can't be priced and the owner
  *             has set a fallback price (or the order ships free)
- *   manual -> { zone }                                                 (outside Nigeria)
+ *   manual -> { zone, free }  rest of Oyo, outside Nigeria, or GIG can't price this address
+ *             (no fee at checkout; the owner arranges delivery). `free`: the sale makes it free.
  *
  * The free-delivery check uses the cart's original-price total, computed here from the
  * database. For display only: /api/orders recomputes everything authoritatively.
@@ -72,10 +74,15 @@ export async function POST(request: Request) {
     const settings = await getDeliverySettings()
     const now = new Date()
     const zone = resolveZone({ country, state, lga }, settings)
-    if (zone === "manual") return NextResponse.json({ zone })
 
     const db = createAdminClient()
     const originalTotal = db ? await originalItemsTotal(db, lines) : 0
+    const manual = () =>
+      NextResponse.json({
+        zone: "manual",
+        free: manualQualifiesForFree(country, originalTotal, settings, now),
+      })
+    if (zone === "manual") return manual()
     const saleActive = isSaleActive(settings, now)
     const free = isFreeDelivery(zone, originalTotal, settings, now)
 
@@ -89,7 +96,9 @@ export async function POST(request: Request) {
     }
 
     // zone === "gig": live terminal prices, or the owner's fallback price.
-    const fallbackFee = free ? 0 : gigFallbackFee(settings, state)
+    // Only when the owner has set a fallback price; otherwise unpriceable means "manual".
+    const ownerFallback = gigFallbackFee(settings, state)
+    const fallbackFee = ownerFallback == null ? null : free ? 0 : ownerFallback
     const fallback: DeliveryOption | null =
       fallbackFee == null
         ? null
@@ -102,8 +111,7 @@ export async function POST(request: Request) {
 
     let options: GigDeliveryOption[] = []
     let home: GigHomeQuote | null = null
-    let gigFailed = !isGigConfigured()
-    if (!gigFailed) {
+    if (isGigConfigured()) {
       try {
         const stateId = await gigStateIdByName(state)
         if (stateId != null) {
@@ -119,7 +127,6 @@ export async function POST(request: Request) {
           if (homeQuote.status === "rejected") console.error("[shipping/quote] home delivery:", String(homeQuote.reason))
         }
       } catch (err) {
-        gigFailed = true
         const detail =
           err instanceof GigApiError ? `${err.status} ${err.message}` : err instanceof Error ? err.message : String(err)
         console.error(`[shipping/quote] host=${gigBaseUrl()} error: ${detail}`)
@@ -141,9 +148,9 @@ export async function POST(request: Request) {
     if (fallback) {
       return NextResponse.json({ zone, saleActive, free, options: [], fallback })
     }
-    if (gigFailed) return jsonError("Could not fetch delivery options. Please try again.", 502)
-    // GIG answered but doesn't serve this state, and no fallback price is set.
-    return NextResponse.json({ zone: "manual" })
+    // GIG is down or doesn't serve this state, and no fallback price is set: the owner
+    // arranges delivery after the order (owner decision, Dec 2026).
+    return manual()
   } catch (err) {
     console.error("[shipping/quote]", err instanceof Error ? err.message : String(err))
     return jsonError("Could not fetch delivery options. Please try again.", 502)

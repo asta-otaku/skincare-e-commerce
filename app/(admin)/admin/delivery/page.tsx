@@ -253,8 +253,9 @@ export default function AdminDeliverySettingsPage() {
       <section className="space-y-4 border border-border p-6">
         <h2 className="text-xs font-medium uppercase tracking-[0.18em]">Ibadan areas</h2>
         <p className="text-sm font-light text-muted-foreground">
-          Only addresses in these LGAs get Ibadan delivery. Everything else, including the rest of Oyo State,
-          uses GIG. Shoppers can always pick “Other area in this LGA”, so a missing area never blocks an order.
+          Only addresses in these LGAs get Ibadan delivery. The rest of Oyo State is arranged after the order
+          (you contact the customer); other states use GIG. Shoppers can always pick “Other area in this LGA”, so
+          a missing area never blocks an order.
         </p>
         <div className="grid gap-4 md:grid-cols-2">
           {draft.lgas.map((l, i) => (
@@ -311,8 +312,8 @@ export default function AdminDeliverySettingsPage() {
       <section className="space-y-4 border border-border p-6">
         <h2 className="text-xs font-medium uppercase tracking-[0.18em]">GIG fallback prices</h2>
         <p className="text-sm font-light text-muted-foreground">
-          Used only when GIG’s live rate can’t be loaded at checkout. With no price set, the shopper is asked to try
-          again later. You choose the GIG terminal with the customer when you book the waybill.
+          Used only when GIG’s live rate can’t be loaded at checkout. With no price set, delivery is arranged after
+          the order and you contact the customer. You choose the GIG terminal with the customer when you book.
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Default fallback (₦)" hint="0 = no default.">

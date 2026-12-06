@@ -3,9 +3,9 @@ import type { Page, Route } from "@playwright/test"
 
 /**
  * Delivery at checkout (rules: lib/delivery/rules.ts; pure rule tests: delivery-rules.spec.ts):
- *   - Oyo + an Ibadan LGA        -> owner's rider (sale flat fee, or Standard/Express)
- *   - Rest of Nigeria (incl. Oyo) -> GIG terminal pickup, or the fallback price if GIG is down
- *   - Outside Nigeria             -> manual follow-up, no fee at checkout
+ *   - Oyo + an Ibadan LGA -> owner's rider (sale flat fee, or Standard/Express)
+ *   - Other states        -> GIG home delivery or terminal pickup (owner's fallback price if set)
+ *   - Rest of Oyo, outside Nigeria, or GIG can't price -> arranged after the order, no fee
  * Geo + quote endpoints are mocked so these are deterministic regardless of config.
  */
 const NOTE = /Delivery options and fees are shown at checkout/
@@ -42,8 +42,9 @@ const IBADAN_SALE = {
   options: [{ id: "ibadan:sale", label: "Ibadan delivery", eta: "", feeNgn: 3000 }],
 }
 
-/** Default quote mock: Ibadan LGA -> sale flat fee, anything else in Nigeria -> GIG. */
-const defaultQuote: QuoteMock = body => (body.lga ? IBADAN_SALE : GIG_LAGOS)
+/** Default quote mock: Ibadan LGA -> sale flat fee; rest of Oyo -> arranged after order; else GIG. */
+const defaultQuote: QuoteMock = body =>
+  body.lga ? IBADAN_SALE : /oyo/i.test(String(body.state)) ? { zone: "manual", free: false } : GIG_LAGOS
 
 async function mockGeoAndQuote(page: Page, quote: QuoteMock = defaultQuote) {
   const quoteBodies: Record<string, unknown>[] = []
@@ -203,15 +204,30 @@ test.describe("delivery wording and checkout", () => {
     expect(naira(await value(page, "Delivery").innerText())).toBe(3500)
   })
 
-  test("Elsewhere in Oyo State: priced with GIG, not Ibadan rates", async ({ page }) => {
+  test("Elsewhere in Oyo State: arranged after the order, no fee", async ({ page }) => {
     test.slow()
     const bodies = await startCheckout(page)
     await page.getByLabel("Country").selectOption({ label: "Nigeria" })
     await page.getByLabel(/State/).selectOption({ label: "Oyo" })
     await page.getByLabel("Local government area").selectOption({ label: "Elsewhere in Oyo State" })
     await page.getByLabel(/City/).selectOption({ label: "Ogbomoso" })
-    await expect(page.getByText(/Ikeja Terminal/)).toBeVisible()
+    await expect(page.getByText(/arrange delivery and share the fee/i)).toBeVisible()
     expect(bodies.at(-1)).toMatchObject({ state: "Oyo", lga: "" })
+    await gotoReview(page)
+
+    await expect(value(page, "Delivery")).toHaveText("Arranged after order")
+    const subtotal = naira(await value(page, "Subtotal").innerText())
+    const vat = naira(await value(page, "VAT").innerText())
+    expect(naira(await value(page, "Total").innerText())).toBe(subtotal + vat)
+  })
+
+  test("GIG can't price the address: arranged after the order; free when the sale applies", async ({ page }) => {
+    test.slow()
+    await startCheckout(page, () => ({ zone: "manual", free: true }))
+    await selectDestination(page, "Lagos", "Ikeja")
+    await expect(page.getByText(/qualifies for free delivery.*contact you after your order/i)).toBeVisible()
+    await gotoReview(page)
+    await expect(value(page, "Delivery")).toHaveText("Free")
   })
 
   test("Outside Oyo: GIG terminal pickup adds a fee", async ({ page }) => {

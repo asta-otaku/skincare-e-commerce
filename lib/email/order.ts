@@ -48,6 +48,8 @@ export async function sendOrderConfirmationIfNew(
           : d.option === "ibadan:standard"
             ? `Standard delivery within Ibadan: ${DELIVERY_TIMES.standard}.`
             : "Your order will be delivered within Ibadan. We’ll share the dispatch details with you."
+    } else if (d?.provider === "manual" && d.free) {
+      deliveryLine = "Your order qualifies for free delivery. Our team will be in touch to arrange it."
     } else if (d?.provider === "flat") {
       deliveryLine = "Your order will be delivered within Ibadan."
     }

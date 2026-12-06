@@ -10,6 +10,7 @@ import {
   gigFallbackFee,
   ibadanOptions,
   isFreeDelivery,
+  manualQualifiesForFree,
   resolveZone,
 } from "../lib/delivery/rules"
 import { dealOriginalUnit, productOriginalUnit } from "../lib/delivery/original-total"
@@ -84,11 +85,11 @@ test.describe("client delivery test cases", () => {
 })
 
 test.describe("zones and dates", () => {
-  test("Oyo: Ibadan LGAs get Ibadan rates; the rest of Oyo uses GIG", () => {
+  test("Oyo: Ibadan LGAs get Ibadan rates; the rest of Oyo is arranged after the order", () => {
     expect(resolveZone({ country: "Nigeria", state: "Oyo", lga: "Ibadan North" }, S)).toBe("ibadan")
     expect(resolveZone({ country: "Nigeria", state: "Oyo", lga: "akinyele" }, S)).toBe("ibadan")
-    expect(resolveZone({ country: "Nigeria", state: "Oyo", lga: "Elsewhere in Oyo State" }, S)).toBe("gig")
-    expect(resolveZone({ country: "Nigeria", state: "Oyo", lga: "" }, S)).toBe("gig")
+    expect(resolveZone({ country: "Nigeria", state: "Oyo", lga: "Elsewhere in Oyo State" }, S)).toBe("manual")
+    expect(resolveZone({ country: "Nigeria", state: "Oyo", lga: "" }, S)).toBe("manual")
     // An Ibadan LGA name outside Oyo State is not Ibadan.
     expect(resolveZone({ country: "Nigeria", state: "Lagos", lga: "Ibadan North" }, S)).toBe("gig")
     expect(resolveZone({ country: "Ghana", state: "Accra" }, S)).toBe("manual")
@@ -99,7 +100,14 @@ test.describe("zones and dates", () => {
       ...S,
       ibadanAreas: S.ibadanAreas.filter(l => l.lga !== "Ido"),
     })
-    expect(resolveZone({ country: "Nigeria", state: "Oyo", lga: "Ido" }, settings)).toBe("gig")
+    expect(resolveZone({ country: "Nigeria", state: "Oyo", lga: "Ido" }, settings)).toBe("manual")
+  })
+
+  test("Arranged-after-order orders are flagged free over the other-states threshold during the sale", () => {
+    expect(manualQualifiesForFree("Nigeria", 100_001, S, DURING_SALE)).toBe(true)
+    expect(manualQualifiesForFree("Nigeria", 100_000, S, DURING_SALE)).toBe(false)
+    expect(manualQualifiesForFree("Nigeria", 200_000, S, AFTER_SALE)).toBe(false)
+    expect(manualQualifiesForFree("Ghana", 200_000, S, DURING_SALE)).toBe(false)
   })
 
   test("Sale ends at midnight Lagos time after the last day", () => {
