@@ -20,8 +20,15 @@ test.describe("wholesale enquiry and WhatsApp", () => {
     await expect(page.getByText(/Prefer to chat\?/)).toBeVisible()
   })
 
-  test("after sending, Continue on WhatsApp carries a short summary of the enquiry", async ({ page }) => {
+  test("after sending, the visitor is taken to WhatsApp with a short summary of the enquiry", async ({
+    page,
+    externalRequests,
+  }) => {
     const posted: unknown[] = []
+    // Stand in for wa.me so the test never leaves the machine.
+    await page.route("https://wa.me/**", route =>
+      route.fulfill({ contentType: "text/html", body: "<title>WhatsApp stub</title>" }),
+    )
     await page.route("**/api/wholesale", async route => {
       posted.push(route.request().postDataJSON())
       await route.fulfill({ json: { ok: true } })
@@ -39,13 +46,10 @@ test.describe("wholesale enquiry and WhatsApp", () => {
     await form.getByLabel("Additional Notes").fill(ENQUIRY.notes)
     await submit.click()
 
-    await expect(page.getByRole("heading", { name: "Enquiry received" })).toBeVisible()
+    // Client decision: redirect straight to WhatsApp after the enquiry is saved.
+    await page.waitForURL(/^https:\/\/wa\.me\//)
     expect(posted).toHaveLength(1)
-    const cta = page.getByRole("link", { name: "Continue on WhatsApp" })
-    await expect(cta).toBeVisible()
-    await expect(cta).toHaveAttribute("target", "_blank")
-    await expect(cta).toHaveAttribute("rel", "noopener noreferrer")
-    const href = (await cta.getAttribute("href"))!
+    const href = page.url()
     expect(href).toMatch(/^https:\/\/wa\.me\/\d+\?text=/)
     const text = new URL(href).searchParams.get("text")!
     expect(text).toContain(`Name: ${ENQUIRY.name}`)
@@ -54,7 +58,9 @@ test.describe("wholesale enquiry and WhatsApp", () => {
     // Contact details already reached the team through the form.
     expect(text).not.toContain(ENQUIRY.email)
     expect(text).not.toContain(ENQUIRY.phone)
-    // No automatic hand-off: the visitor is still on the site.
-    await expect(page).toHaveURL(/\/wholesale$/)
+    // The only outside request is the (stubbed) WhatsApp hand-off itself.
+    const others = externalRequests.filter(o => o !== "https://wa.me")
+    externalRequests.length = 0
+    externalRequests.push(...others)
   })
 })

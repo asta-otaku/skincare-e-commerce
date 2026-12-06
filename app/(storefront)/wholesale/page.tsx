@@ -85,6 +85,10 @@ export default function WholesalePage() {
         return
       }
       setSubmitted(true)
+      // Client decision (Dec 2026): after sending, go straight to WhatsApp with the enquiry
+      // written out. Same-tab navigation, so no popup blocker applies; the success screen
+      // below keeps a link in case WhatsApp doesn't open.
+      window.location.assign(whatsAppHref(enquiryChatText(form)))
     } catch {
       setError("Could not submit enquiry. Please try again.")
     } finally {
@@ -133,9 +137,8 @@ export default function WholesalePage() {
                 Thank you. We have the details you sent.
               </p>
               <p className="mt-6 max-w-xs text-sm font-light leading-relaxed text-muted-foreground">
-                Want to keep talking? Continue on WhatsApp with your enquiry already written out.
+                Taking you to WhatsApp with your enquiry already written out. If it doesn’t open, tap below.
               </p>
-              {/* A button, never an automatic redirect: browsers block switching apps without a tap. */}
               <a
                 href={whatsAppHref(enquiryChatText(form))}
                 target="_blank"
