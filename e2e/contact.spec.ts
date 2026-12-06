@@ -54,6 +54,27 @@ test.describe("contact form", () => {
   })
 })
 
+test.describe("contact page", () => {
+  test("shows the agreed headline and ways to reach the team", async ({ page }) => {
+    await page.goto("/contact")
+    await expect(page.getByRole("heading", { level: 1, name: "We're Here to Help" })).toBeVisible()
+    const main = page.getByRole("main")
+    for (const title of ["Chat on WhatsApp", "Email us", "Support hours", "Based in", "Follow us", "Skincare consultation", "Wholesale"]) {
+      await expect(main.getByRole("heading", { level: 2, name: title, exact: true })).toBeVisible()
+    }
+    await expect(main.getByText("The fastest way to reach us.")).toBeVisible()
+    const chat = main.getByRole("link", { name: "Chat now" })
+    await expect(chat).toHaveAttribute("href", /^https:\/\/wa\.me\/\d+$/)
+    await expect(chat).toHaveAttribute("rel", "noopener noreferrer")
+    await expect(main.getByRole("link", { name: "haydaskinco@gmail.com" })).toHaveAttribute("href", "mailto:haydaskinco@gmail.com")
+    await expect(main.getByText("Mon to Sat, 9am to 6pm WAT. Sun, 12pm to 6pm WAT.")).toBeVisible()
+    await expect(main.getByText("Ibadan, Nigeria. Nationwide delivery.")).toBeVisible()
+    await expect(main.getByRole("link", { name: "_haydaskinco on Instagram" })).toHaveAttribute("href", /instagram\.com\//)
+    await expect(main.getByText(/Message us your skin type, concerns and budget for a personal recommendation\./)).toBeVisible()
+    await expect(main.getByRole("link", { name: "Visit our Wholesale page" })).toHaveAttribute("href", "/wholesale")
+  })
+})
+
 test.describe("contact API validation", () => {
   const base = { name: "Test Customer", email: "customer@example.test", message: "Hello" }
 

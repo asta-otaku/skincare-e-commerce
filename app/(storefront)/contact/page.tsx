@@ -1,30 +1,73 @@
 import type { Metadata } from "next"
-import { Mail, MapPin, Clock, ArrowRight } from "lucide-react"
+import type { ReactNode } from "react"
+import Link from "next/link"
+import { ArrowRight, AtSign, Building2, Clock, Mail, MapPin, MessageCircle, Sparkles } from "lucide-react"
 import { PageHeader } from "@/components/page-header"
 import { ContactForm } from "@/components/contact-form"
+import { SOCIAL_URLS } from "@/lib/storefront-copy"
 import { whatsAppHref } from "@/lib/whatsapp"
 
 export const metadata: Metadata = {
   title: "Contact — HAYDA SKINCo.",
   description:
-    "Reach the HAYDA SKINCo. team for skincare guidance, order support, or wholesale enquiries. We respond within one business day.",
+    "Reach HAYDA SKINCo. on WhatsApp or by email for product advice, order help, skincare consultations or wholesale. We reply within 24 hours.",
 }
 
-const details = [
+const SUPPORT_EMAIL = "haydaskinco@gmail.com"
+// PENDING client confirmation: the handle given is "_haydaskinco", but SOCIAL_URLS.instagram
+// (lib/storefront-copy.ts) points at instagram.com/haydaskinco. The link uses SOCIAL_URLS.
+const INSTAGRAM_HANDLE = "_haydaskinco"
+
+const linkClass = "font-medium text-foreground underline underline-offset-4 transition-colors hover:text-gold"
+
+const details: { icon: typeof Mail; title: string; body: ReactNode }[] = [
   {
     icon: Mail,
-    title: "Email Us",
-    lines: ["hello@haydaskinco.com", "press@haydaskinco.com"],
+    title: "Email us",
+    body: (
+      <a href={`mailto:${SUPPORT_EMAIL}`} className={linkClass}>
+        {SUPPORT_EMAIL}
+      </a>
+    ),
   },
   {
     icon: Clock,
-    title: "Support Hours",
-    lines: ["Mon – Fri, 9am – 6pm WAT", "Sat, 10am – 3pm WAT"],
+    title: "Support hours",
+    // PENDING client confirmation (hours)
+    body: "Mon to Sat, 9am to 6pm WAT. Sun, 12pm to 6pm WAT.",
   },
   {
     icon: MapPin,
-    title: "Based In",
-    lines: ["Lagos, Nigeria", "Nationwide delivery"],
+    title: "Based in",
+    body: "Ibadan, Nigeria. Nationwide delivery.",
+  },
+  {
+    icon: AtSign,
+    title: "Follow us",
+    body: (
+      <a href={SOCIAL_URLS.instagram} target="_blank" rel="noopener noreferrer" className={linkClass}>
+        {INSTAGRAM_HANDLE}
+        <span className="sr-only"> on Instagram</span>
+      </a>
+    ),
+  },
+  {
+    icon: Sparkles,
+    title: "Skincare consultation",
+    body: "Need help choosing products? Message us your skin type, concerns and budget for a personal recommendation.",
+  },
+  {
+    icon: Building2,
+    title: "Wholesale",
+    body: (
+      <>
+        Interested in buying in bulk?{" "}
+        <Link href="/wholesale" className={linkClass}>
+          Visit our Wholesale page
+        </Link>{" "}
+        to apply.
+      </>
+    ),
   },
 ]
 
@@ -39,46 +82,42 @@ export default function ContactPage() {
 
       <section className="mx-auto max-w-7xl px-5 py-16 md:py-20 lg:px-8">
         <div className="grid gap-14 lg:grid-cols-[1fr_1.4fr] lg:gap-20">
-          {/* Left: contact details + WhatsApp CTA */}
+          {/* Left: WhatsApp first (the fastest route), then the other ways to reach us */}
           <div className="flex flex-col gap-10">
+            <div className="border border-[#25D366]/30 bg-[#25D366]/5 p-6">
+              <div className="flex items-center gap-4">
+                <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[#075E54] text-white">
+                  <MessageCircle aria-hidden className="size-5" />
+                </span>
+                <div>
+                  <h2 className="font-serif text-xl font-medium text-foreground">Chat on WhatsApp</h2>
+                  <p className="mt-1 text-sm font-light text-muted-foreground">The fastest way to reach us.</p>
+                </div>
+              </div>
+              <a
+                href={whatsAppHref()}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-5 inline-flex min-h-11 items-center gap-2 bg-[#075E54] px-6 py-3 text-xs font-medium uppercase tracking-[0.15em] text-white transition-colors hover:bg-[#054d45]"
+              >
+                Chat now <ArrowRight aria-hidden className="size-3.5" />
+              </a>
+            </div>
+
             {details.map((detail) => (
               <div key={detail.title} className="flex gap-5">
                 <span className="flex size-12 shrink-0 items-center justify-center rounded-full border border-gold/50 text-gold">
-                  <detail.icon className="size-5" />
+                  <detail.icon aria-hidden className="size-5" />
                 </span>
                 <div>
                   <h2 className="font-serif text-xl font-medium text-foreground">{detail.title}</h2>
-                  {detail.lines.map((line) => (
-                    <p key={line} className="mt-1 text-sm font-light text-muted-foreground">{line}</p>
-                  ))}
+                  <p className="mt-1 text-sm font-light leading-relaxed text-muted-foreground">{detail.body}</p>
                 </div>
               </div>
             ))}
-
-            {/* WhatsApp CTA */}
-            <div className="border border-[#25D366]/30 bg-[#25D366]/5 p-6">
-              <div className="flex items-center gap-3 mb-3">
-                <span className="flex size-10 items-center justify-center rounded-full bg-[#25D366] text-white text-sm font-bold">W</span>
-                <div>
-                  <p className="font-medium text-sm">Chat on WhatsApp</p>
-                  <p className="text-xs font-light text-muted-foreground">Fastest response — typically under 2 hours</p>
-                </div>
-              </div>
-              <p className="text-sm font-light text-muted-foreground mb-4">
-                Need a quick answer? Chat directly with the HAYDA team on WhatsApp for product advice, order help, or anything else.
-              </p>
-              <a
-                href={whatsAppHref("Hi HAYDA SKINCo.! I need some help.")}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 bg-[#25D366] px-6 py-3 text-xs font-medium uppercase tracking-[0.15em] text-white transition-opacity hover:opacity-90"
-              >
-                Start WhatsApp Chat <ArrowRight className="size-3.5" />
-              </a>
-            </div>
           </div>
 
-              {/* Right: form */}
+          {/* Right: form */}
           <div>
             <ContactForm />
           </div>
