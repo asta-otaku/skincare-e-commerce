@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { Check, Building2, Package, Truck } from "lucide-react"
+import { ArrowUpRight, Check, Building2, MessageCircle, Package, Truck } from "lucide-react"
 import type { Product } from "@/lib/products"
 import { getWholesaleProducts } from "@/lib/supabase/products"
 import { getActiveBrands, type Brand } from "@/lib/supabase/brands"
 import { WholesaleProductCard } from "@/components/wholesale-product-card"
+import { whatsAppHref } from "@/lib/whatsapp"
 
 const PERKS = [
   { icon: Package, title: "Wholesale pricing", desc: "Three tiers. A higher minimum order includes a larger discount, as listed above." },
@@ -21,6 +22,25 @@ const MINIMUMS = [
 ]
 
 const inputClass = "input-field"
+
+/** Longest slice of the visitor's notes carried into the WhatsApp message. */
+const NOTES_IN_CHAT = 160
+
+/**
+ * Prefilled WhatsApp message after an enquiry: who they are and what they asked, kept short.
+ * Email and phone are left out (the team already has them from the form).
+ */
+function enquiryChatText(form: { name: string; business: string; type: string; volume: string; message: string }) {
+  const notes = form.message.trim().replace(/\s+/g, " ")
+  const lines = [
+    "Hi HAYDA SKINCo., I just sent a wholesale enquiry on your website.",
+    `Name: ${form.name.trim()}`,
+    `Business: ${form.business.trim()}${form.type ? ` (${form.type})` : ""}`,
+    form.volume ? `Monthly order volume: ${form.volume}` : "",
+    notes ? `Looking for: ${notes.length > NOTES_IN_CHAT ? `${notes.slice(0, NOTES_IN_CHAT - 1).trimEnd()}…` : notes}` : "",
+  ]
+  return lines.filter(Boolean).join("\n")
+}
 
 export default function WholesalePage() {
   const [form, setForm] = useState({
@@ -112,6 +132,20 @@ export default function WholesalePage() {
               <p className="max-w-xs text-sm font-light leading-relaxed text-muted-foreground">
                 Thank you. We have the details you sent.
               </p>
+              <p className="mt-6 max-w-xs text-sm font-light leading-relaxed text-muted-foreground">
+                Want to keep talking? Continue on WhatsApp with your enquiry already written out.
+              </p>
+              {/* A button, never an automatic redirect: browsers block switching apps without a tap. */}
+              <a
+                href={whatsAppHref(enquiryChatText(form))}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-4 inline-flex min-h-12 items-center gap-2 bg-[#075E54] px-6 py-3 text-xs font-medium uppercase tracking-[0.15em] text-white transition-colors hover:bg-[#054d45]"
+              >
+                <MessageCircle aria-hidden className="size-4" />
+                Continue on WhatsApp
+                <ArrowUpRight aria-hidden className="size-3.5" />
+              </a>
             </div>
           ) : (
             <>
@@ -166,6 +200,17 @@ export default function WholesalePage() {
                 <button type="submit" disabled={loading} className="w-full bg-foreground py-3.5 text-xs font-medium uppercase tracking-[0.18em] text-background transition-all hover:bg-gold hover:text-gold-foreground disabled:opacity-60">
                   {loading ? "Submitting…" : "Submit Enquiry"}
                 </button>
+                <p className="text-center text-sm font-light text-muted-foreground">
+                  Prefer to chat?{" "}
+                  <a
+                    href={whatsAppHref("Hi HAYDA SKINCo., I'd like to ask about wholesale.")}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-foreground underline underline-offset-4 hover:text-gold"
+                  >
+                    Message us on WhatsApp
+                  </a>
+                </p>
               </form>
             </>
           )}
