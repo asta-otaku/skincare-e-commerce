@@ -47,8 +47,7 @@ const promises = [
   {
     icon: ShieldCheck,
     title: "Authentic products",
-    // PENDING client choice: "authorised distributors" vs "trusted suppliers"
-    body: "We source our products from trusted suppliers and check them before they ship. If you ever have doubts about a product, contact us and we'll look into it.",
+    body: "We source our products from authorised distributors and check them before they ship. If you ever have doubts about a product, contact us and we'll look into it.",
   },
   {
     icon: FlaskConical,

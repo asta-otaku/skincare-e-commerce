@@ -36,7 +36,7 @@ export type DeliverySettings = {
   gigFallback: { defaultFeeNgn: number; byState: Record<string, number> }
 }
 
-/** The owner's list (client note, Dec 2026). Editable in admin. */
+/** The owner's list (client note and answers, Dec 2026). Editable in admin. */
 export const DEFAULT_IBADAN_AREAS: IbadanLga[] = [
   { lga: "Ibadan North", areas: ["Bodija", "Agodi", "Sango", "Mokola", "Samonda", "Agbowo", "UI", "Secretariat", "Ikolaba", "Ashi"] },
   { lga: "Ibadan North-East", areas: ["Iwo Road", "Oje", "Agugu", "Oke-Aremo", "Beere", "Gate", "Orita Aperin"] },
@@ -46,11 +46,9 @@ export const DEFAULT_IBADAN_AREAS: IbadanLga[] = [
   { lga: "Akinyele", areas: ["Moniya", "Ojoo", "Sasa", "Akinyele", "Ajibode", "Ijaye", "Olorisa-Oko"] },
   { lga: "Egbeda", areas: ["Egbeda", "Alakia", "Olodo", "Adegbayi", "Ejioku", "Olubadan Estate"] },
   { lga: "Ido", areas: ["Apete", "Ologuneru", "Ido", "Omi-Adio", "Akufo", "Bakatari"] },
-  { lga: "Lagelu", areas: ["Akobo", "Lalupon", "Iyana-Offa", "Arulogun", "Lagun", "Ejioku", "Monatan"] },
-  // PENDING client: the Oluyole list was cut off after "Odo-" in the brief.
-  { lga: "Oluyole", areas: ["Idi-Ayunre", "Odo-Ona", "Odo-Ona Elewe"] },
-  // PENDING client: "Akanran" and "Akaran" may be the same place.
-  { lga: "Ona Ara", areas: ["Akanran", "Amuloko", "Olorunsogo", "Gbagi", "Ogbere", "Akaran"] },
+  { lga: "Lagelu", areas: ["Akobo", "Lalupon", "Iyana-Offa", "Arulogun", "Lagun", "Monatan"] },
+  { lga: "Oluyole", areas: ["Idi-Ayunre", "Odo-Ona", "Odo-Ona Elewe", "Odo-Ona Kekere"] },
+  { lga: "Ona Ara", areas: ["Akanran", "Amuloko", "Olorunsogo", "Gbagi", "Ogbere"] },
 ]
 
 export const DEFAULT_DELIVERY_SETTINGS: DeliverySettings = {

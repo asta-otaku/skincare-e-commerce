@@ -33,7 +33,6 @@ const details: { icon: typeof Mail; title: string; body: ReactNode }[] = [
   {
     icon: Clock,
     title: "Support hours",
-    // PENDING client confirmation (hours)
     body: "Mon to Sat, 9am to 6pm WAT. Sun, 12pm to 6pm WAT.",
   },
   {
