@@ -164,6 +164,15 @@ export async function waitForHydration(locator: Locator) {
     .toBe(true)
 }
 
+/**
+ * Asserts which home hero slide is showing (1-based). The hero has no dot buttons any more
+ * (client decision, commit 5ad4d05); the active slide is the group with data-active, named
+ * "<n> of <total>: …".
+ */
+export async function expectHeroSlide(hero: Locator, n: number, options?: { timeout?: number }) {
+  await expect(hero.locator(".hero-slide[data-active]")).toHaveAttribute("aria-label", new RegExp(`^${n} of \\d`), options)
+}
+
 /** Adds the PDP product to the guest cart through the real UI. */
 export async function addPdpItemToCart(page: Page) {
   await page.goto(PDP_PATH)

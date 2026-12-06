@@ -1,4 +1,4 @@
-import { test, expect, waitForHydration } from "./fixtures"
+import { test, expect, expectHeroSlide, waitForHydration } from "./fixtures"
 
 // Runs in the "touch" project: iPhone 13 viewport, hasTouch + isMobile, Chromium. Every
 // interaction is a real tap(), which waits for the page to acknowledge the touch event: a busy
@@ -59,17 +59,17 @@ test.describe("touch: product cards and hero", () => {
     await expect(page.locator("#site-announcer")).toHaveText(/Added .+ to cart/)
   })
 
-  test("hero arrows and dots respond to taps (no pause button, by request)", async ({ page }) => {
+  test("hero arrows respond to taps (no pause button or dots, by request)", async ({ page }) => {
     await page.goto("/")
     const hero = page.getByRole("region", { name: "Featured campaigns" })
     await waitForHydration(hero.getByRole("button", { name: "Next slide" }))
     await expect(hero.getByRole("button", { name: /pause|play/i })).toHaveCount(0)
     await hero.getByRole("button", { name: "Next slide" }).tap()
-    await expect(hero.getByRole("button", { name: /^Show slide 2/ })).toHaveAttribute("aria-current", "true")
-    await hero.getByRole("button", { name: /^Show slide 3/ }).tap()
-    await expect(hero.getByRole("button", { name: /^Show slide 3/ })).toHaveAttribute("aria-current", "true")
+    await expectHeroSlide(hero, 2)
+    await hero.getByRole("button", { name: "Next slide" }).tap()
+    await expectHeroSlide(hero, 3)
     await hero.getByRole("button", { name: "Previous slide" }).tap()
-    await expect(hero.getByRole("button", { name: /^Show slide 2/ })).toHaveAttribute("aria-current", "true")
+    await expectHeroSlide(hero, 2)
   })
 })
 
@@ -79,10 +79,10 @@ test.describe("touch: hero autoplay", () => {
     await page.goto("/")
     const hero = page.getByRole("region", { name: "Featured campaigns" })
     await waitForHydration(hero.getByRole("button", { name: "Next slide" }))
-    await expect(hero.getByRole("button", { name: /^Show slide 2/ })).toHaveAttribute("aria-current", "true", { timeout: 10_000 })
+    await expectHeroSlide(hero, 2, { timeout: 10_000 })
     // A tap leaves focus on the button (no keyboard focus ring): autoplay must not stay held.
     await hero.getByRole("button", { name: "Next slide" }).tap()
-    await expect(hero.getByRole("button", { name: /^Show slide 3/ })).toHaveAttribute("aria-current", "true")
-    await expect(hero.getByRole("button", { name: /^Show slide 1/ })).toHaveAttribute("aria-current", "true", { timeout: 10_000 })
+    await expectHeroSlide(hero, 3)
+    await expectHeroSlide(hero, 1, { timeout: 10_000 })
   })
 })

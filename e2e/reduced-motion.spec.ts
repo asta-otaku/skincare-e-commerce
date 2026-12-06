@@ -1,4 +1,4 @@
-import { test, expect, PDP_PATH } from "./fixtures"
+import { test, expect, expectHeroSlide, PDP_PATH } from "./fixtures"
 import type { Page } from "@playwright/test"
 
 // Runs in the "reduced-motion" project (prefers-reduced-motion: reduce).
@@ -45,10 +45,13 @@ test.describe("reduced motion", () => {
     await page.clock.install()
     await page.clock.fastForward(30_000)
     await page.clock.runFor(1_000)
-    await expect(hero.getByRole("button", { name: /^Show slide 1/ })).toHaveAttribute("aria-current", "true")
-    // Manual controls still work.
+    await expectHeroSlide(hero, 1)
+    // Manual controls still work, and the slides swap without sliding.
     await hero.getByRole("button", { name: "Next slide" }).click()
-    await expect(hero.getByRole("button", { name: /^Show slide 2/ })).toHaveAttribute("aria-current", "true")
+    await expectHeroSlide(hero, 2)
+    expect(await movingAnimations(page)).toEqual([])
+    const offsetX = await page.locator(".hero-slide[data-active]").evaluate(el => new DOMMatrixReadOnly(getComputedStyle(el).transform).m41)
+    expect(offsetX).toBe(0)
   })
 
   test("announcement bar stands still and shows only the first message", async ({ page }) => {

@@ -9,6 +9,7 @@ import {
   addPdpItemToCart,
   seedStockIssues,
   waitForHydration,
+  expectHeroSlide,
   PDP_PATH,
 } from "./fixtures"
 
@@ -16,8 +17,6 @@ import {
  * One test (or more) per finding of the independent design and accessibility review
  * (scratchpad review/report.md). Titles name the finding they cover.
  */
-
-const NAVY: [number, number, number] = [31, 37, 56]
 
 /** No test may ever create an order. */
 /** Delivery quote for a Lagos address (mock mode has no GIG credentials). */
@@ -160,7 +159,7 @@ test.describe("must fix", () => {
 
     for (const n of [2, 3]) {
       await hero.getByRole("button", { name: "Next slide" }).click()
-      await expect(hero.getByRole("button", { name: new RegExp(`^Show slide ${n}`) })).toHaveAttribute("aria-current", "true")
+      await expectHeroSlide(hero, n)
       await expect(h1).toHaveCount(1)
       expect(await page.locator("h1").count()).toBe(1)
     }
@@ -221,18 +220,13 @@ test.describe("must fix", () => {
 })
 
 test.describe("should fix: accessibility", () => {
-  test("hero: slide 2 indicators reach 3:1 even over the darkest colour behind their plate", async ({ page }) => {
+  test("hero: (superseded) the slide indicators were removed at the client's request", async ({ page }) => {
+    // Client decision (commit 5ad4d05): no dot indicators, so there is nothing to measure. The
+    // previous/next buttons remain.
     await page.goto("/")
     const hero = page.getByRole("region", { name: "Featured campaigns" })
-    await hero.getByRole("button", { name: /^Show slide 2/ }).click()
-    await expect(hero.getByRole("button", { name: /^Show slide 2/ })).toHaveAttribute("aria-current", "true")
-    const plate = ".rounded-control"
-    const inactiveTrack = hero.getByRole("button", { name: /^Show slide 1/ }).locator("span").first()
-    const activeBar = hero.getByRole("button", { name: /^Show slide 2/ }).locator("span span")
-    for (const base of [NAVY, [255, 255, 255] as [number, number, number]]) {
-      expect(await contrastOf(inactiveTrack, "fill", base, plate)).toBeGreaterThanOrEqual(3)
-      expect(await contrastOf(activeBar, "fill", base, plate)).toBeGreaterThanOrEqual(3)
-    }
+    await expect(hero.getByRole("button", { name: "Next slide" })).toBeVisible()
+    await expect(hero.getByRole("button", { name: /^Show slide \d/ })).toHaveCount(0)
   })
 
   test("hero: manual navigation is announced", async ({ page }) => {

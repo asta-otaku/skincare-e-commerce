@@ -177,13 +177,21 @@ const AUTOPLAY_MS = 7000;
 /**
  * Home hero: image-led campaign banners composed from real catalogue packshots over soft light
  * backgrounds with leaf shadows. Copy is real HTML (one persistent sr-only h1; slide titles are
- * h2s). Autoplay with previous/next, dots and swipe. No pause button (client decision); autoplay
- * pauses while the pointer is over the hero, while keyboard focus is inside it, off-screen and in
- * a hidden tab, and never runs under reduced motion. Without JS, slide 1 shows, whole.
+ * h2s). Slides move horizontally, like a banner: the next slide waits at +100%, the previous one
+ * at -100%, and only the two slides taking part in a move animate (the third jumps off-screen),
+ * so the loop is seamless in both directions. Autoplay with previous/next and swipe. No pause
+ * button and no dots (client decision); autoplay pauses while the pointer is over the hero, while
+ * keyboard focus is inside it, off-screen and in a hidden tab, and never runs under reduced motion
+ * (where slides swap without sliding). Without JS, slide 1 shows, whole.
  */
 export function HomeHeroSlider() {
   const n = HERO_SLIDES.length;
-  const [active, setActive] = useState(0);
+  // `from` is the slide that just left (-1 before the first move); `dir` is +1 for forward.
+  const [{ active, from, dir }, setSlide] = useState({
+    active: 0,
+    from: -1,
+    dir: 1,
+  });
   const [hover, setHover] = useState(false);
   const [keyboardFocus, setKeyboardFocus] = useState(false);
   const [pageVisible, setPageVisible] = useState(true);
@@ -195,23 +203,28 @@ export function HomeHeroSlider() {
   const running =
     !reducedMotion && !hover && !keyboardFocus && visible && pageVisible;
 
-  const goTo = useCallback(
-    (index: number) => setActive(((index % n) + n) % n),
+  const step = useCallback(
+    (delta: 1 | -1) =>
+      setSlide((s) => ({
+        active: (((s.active + delta) % n) + n) % n,
+        from: s.active,
+        dir: delta,
+      })),
     [n],
   );
-  const goToByUser = (index: number) => {
+  const stepByUser = (delta: 1 | -1) => {
     setManualNav(true);
-    goTo(index);
+    step(delta);
   };
 
   useEffect(() => {
     if (!running) return;
     const t = window.setTimeout(() => {
       setManualNav(false); // autoplay steps are not announced
-      goTo(active + 1);
+      step(1);
     }, AUTOPLAY_MS);
     return () => window.clearTimeout(t);
-  }, [running, active, goTo]);
+  }, [running, active, step]);
 
   useEffect(() => {
     const onChange = () =>
@@ -276,12 +289,13 @@ export function HomeHeroSlider() {
           const dx = e.clientX - start.x;
           const dy = e.clientY - start.y;
           if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4)
-            goToByUser(active + (dx < 0 ? 1 : -1));
+            stepByUser(dx < 0 ? 1 : -1);
         }}
         onPointerCancel={() => (swipe.current = null)}
       >
         {HERO_SLIDES.map((slide, i) => {
           const isActive = i === active;
+          const isLeaving = i === from && !isActive;
           return (
             <div
               key={slide.key}
@@ -289,9 +303,16 @@ export function HomeHeroSlider() {
               aria-roledescription="slide"
               aria-label={`${i + 1} of ${n}: ${slide.title.join(" ")}`}
               inert={!isActive}
+              aria-hidden={isActive ? undefined : true}
               data-active={isActive || undefined}
+              data-leaving={isLeaving || undefined}
               data-tone={slide.tone}
               className="hero-slide hero-banner"
+              style={
+                {
+                  "--pos": slidePosition(i, active, n, isLeaving ? dir : 0),
+                } as CSSProperties
+              }
             >
               <div className="relative mx-auto grid max-w-7xl grid-cols-1 px-5 pt-7 sm:pt-10 pb-16 lg:min-h-[min(82svh,660px)] lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:items-center lg:gap-6 lg:px-8 lg:py-12">
                 <div className="relative z-10 text-navy-deep">
@@ -404,7 +425,7 @@ export function HomeHeroSlider() {
           <button
             type="button"
             aria-label="Previous slide"
-            onClick={() => goToByUser(active - 1)}
+            onClick={() => stepByUser(-1)}
             className="flex size-11 items-center justify-center rounded-control bg-white/85 text-navy transition-colors hover:bg-white"
           >
             <ChevronLeft aria-hidden className="size-5" />
@@ -412,7 +433,7 @@ export function HomeHeroSlider() {
           <button
             type="button"
             aria-label="Next slide"
-            onClick={() => goToByUser(active + 1)}
+            onClick={() => stepByUser(1)}
             className="flex size-11 items-center justify-center rounded-control bg-white/85 text-navy transition-colors hover:bg-white"
           >
             <ChevronRight aria-hidden className="size-5" />
@@ -421,6 +442,18 @@ export function HomeHeroSlider() {
       </div>
     </section>
   );
+}
+
+/**
+ * Horizontal place of slide `i`, in slide widths: 0 is on screen, +1 waits to the right, -1 to
+ * the left. The slide that just left goes out on the side opposite the move (`leavingDir`);
+ * every other slide sits next to the active one on the side it will come in from.
+ */
+function slidePosition(i: number, active: number, n: number, leavingDir: number) {
+  if (i === active) return 0;
+  if (leavingDir) return -leavingDir;
+  const rel = (i - active + n) % n;
+  return rel <= n / 2 ? rel : rel - n;
 }
 
 /** `sizes` from the item's rendered width on each layout (stage height x height % x aspect). */

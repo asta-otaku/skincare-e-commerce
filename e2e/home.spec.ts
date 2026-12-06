@@ -1,4 +1,4 @@
-import { test, expect, waitForHydration } from "./fixtures"
+import { test, expect, expectHeroSlide, waitForHydration } from "./fixtures"
 
 const HERO_TITLE_1 = "Dark Spots. Acne. Dryness. We Have Your Fix."
 
@@ -14,8 +14,9 @@ test.describe("home: hero", () => {
     await expect(hero.getByRole("link", { name: "Shop By Concern" })).toHaveAttribute("href", "/shop?filter=concerns")
     // Client decision: no pause/play button (the hover and focus holds stay, tested below).
     await expect(hero.getByRole("button", { name: /pause|play/i })).toHaveCount(0)
-    await expect(hero.getByRole("button", { name: /^Show slide \d/ })).toHaveCount(3)
-    await expect(hero.getByRole("button", { name: /^Show slide 1/ })).toHaveAttribute("aria-current", "true")
+    // Client decision (commit 5ad4d05): no dot buttons either; previous/next and swipe remain.
+    await expect(hero.getByRole("button", { name: /^Show slide \d/ })).toHaveCount(0)
+    await expectHeroSlide(hero, 1)
     await expect(hero.getByRole("button", { name: "Previous slide" })).toBeVisible()
     await expect(hero.getByRole("button", { name: "Next slide" })).toBeVisible()
   })
@@ -45,13 +46,12 @@ test.describe("home: hero", () => {
     await page.mouse.move(5, 5)
     const hero = page.getByRole("region", { name: "Featured campaigns" })
     await waitForHydration(hero.getByRole("button", { name: "Next slide" }))
-    await expect(hero.getByRole("button", { name: /^Show slide 2/ })).toHaveAttribute("aria-current", "true", { timeout: 12_000 })
+    await expectHeroSlide(hero, 2, { timeout: 12_000 })
   })
 
   test("autoplay holds while the pointer is over the hero, and resumes when it leaves", async ({ page }) => {
     await page.goto("/")
     const hero = page.getByRole("region", { name: "Featured campaigns" })
-    const slide1 = hero.getByRole("button", { name: /^Show slide 1/ })
     await waitForHydration(hero.getByRole("button", { name: "Next slide" }))
     const box = (await hero.boundingBox())!
     await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.4)
@@ -59,10 +59,10 @@ test.describe("home: hero", () => {
     await page.clock.install()
     await page.clock.fastForward(20_000)
     await page.clock.runFor(1_000)
-    await expect(slide1).toHaveAttribute("aria-current", "true")
+    await expectHeroSlide(hero, 1)
     await page.mouse.move(5, 5)
     await page.clock.runFor(8_000)
-    await expect(hero.getByRole("button", { name: /^Show slide 2/ })).toHaveAttribute("aria-current", "true")
+    await expectHeroSlide(hero, 2)
   })
 
   test("autoplay holds while keyboard focus is inside the hero", async ({ page }) => {
@@ -78,7 +78,7 @@ test.describe("home: hero", () => {
     await page.clock.install()
     await page.clock.fastForward(20_000)
     await page.clock.runFor(1_000)
-    await expect(hero.getByRole("button", { name: /^Show slide 1/ })).toHaveAttribute("aria-current", "true")
+    await expectHeroSlide(hero, 1)
   })
 
   test("autoplay resumes after the visitor clicks a slide control", async ({ page }) => {
@@ -88,8 +88,37 @@ test.describe("home: hero", () => {
     await waitForHydration(next)
     await next.click()
     await page.mouse.move(5, 5)
-    await expect(hero.getByRole("button", { name: /^Show slide 2/ })).toHaveAttribute("aria-current", "true")
-    await expect(hero.getByRole("button", { name: /^Show slide 3/ })).toHaveAttribute("aria-current", "true", { timeout: 10_000 })
+    await expectHeroSlide(hero, 2)
+    await expectHeroSlide(hero, 3, { timeout: 10_000 })
+  })
+
+  test("slides move sideways like a banner, the leaving one going out on the left, and loop", async ({ page }) => {
+    await page.goto("/")
+    await page.mouse.move(5, 5)
+    const hero = page.getByRole("region", { name: "Featured campaigns" })
+    const next = hero.getByRole("button", { name: "Next slide" })
+    const slides = page.locator(".hero-slide")
+    await waitForHydration(next)
+    // Slides are placed with translateX, not faded: the transition is on transform.
+    expect(await slides.nth(0).evaluate(el => getComputedStyle(el).transitionProperty)).toContain("transform")
+    expect(await slides.nth(0).evaluate(el => getComputedStyle(el).opacity)).toBe("1")
+    const width = await hero.evaluate(el => el.getBoundingClientRect().width)
+    const offsetX = (i: number) => slides.nth(i).evaluate(el => new DOMMatrixReadOnly(getComputedStyle(el).transform).m41)
+    await next.click()
+    await expectHeroSlide(hero, 2)
+    await expect(slides.nth(0)).toHaveAttribute("data-leaving", "true")
+    await expect.poll(() => offsetX(1)).toBe(0)
+    await expect.poll(() => offsetX(0)).toBeCloseTo(-width, 0)
+    // Inactive slides are hidden from assistive tech and cannot take focus.
+    await expect(slides.nth(0)).toHaveAttribute("aria-hidden", "true")
+    await expect(slides.nth(0)).toHaveAttribute("inert", "")
+    // From the last slide, Next comes back round to the first from the right.
+    await next.click()
+    await expectHeroSlide(hero, 3)
+    await next.click()
+    await expectHeroSlide(hero, 1)
+    await expect.poll(() => offsetX(0)).toBe(0)
+    await expect.poll(() => offsetX(2)).toBeCloseTo(-width, 0)
   })
 
   test("every slide has a real link target and its own title", async ({ page }) => {

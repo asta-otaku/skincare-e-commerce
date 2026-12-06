@@ -457,8 +457,12 @@ html:has(dialog.sheet[open]) {
 }
 
 /* ─── Home hero (components/home-hero-slider.tsx) ───────────────────────── */
+/* Slides are stacked in one grid cell (the stage takes the tallest one) and placed side by side
+   with translateX(--pos * 100%): 0 on screen, +1 waiting on the right, -1 on the left. Only the
+   active slide and the one leaving animate; the rest move off-screen instantly and are hidden. */
 .hero-stage {
   display: grid;
+  overflow: clip;
   touch-action: pan-y;
 }
 .hero-slide {
@@ -466,20 +470,27 @@ html:has(dialog.sheet[open]) {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  opacity: 0;
   visibility: hidden;
-  will-change: opacity;
-  transition:
-    opacity 1100ms var(--ease-out-expo),
-    visibility 0s linear 1100ms;
+  transform: translateX(calc(var(--pos, 0) * 100%));
+  transition: none;
 }
 .hero-slide[data-active] {
   z-index: 1;
-  opacity: 1;
   visibility: visible;
   transition:
-    opacity 900ms var(--ease-out-expo),
+    transform 900ms var(--ease-out-expo),
     visibility 0s;
+}
+.hero-slide[data-leaving] {
+  transition:
+    transform 900ms var(--ease-out-expo),
+    visibility 0s linear 900ms;
+}
+/* The leaving banner keeps its copy and products while it slides away. */
+.hero-slide[data-leaving] :is(.hero-line, .hero-fade, .hero-item) {
+  opacity: 1;
+  transform: none;
+  transition: none;
 }
 
 /* Headline: each line rises out of its own mask. */
