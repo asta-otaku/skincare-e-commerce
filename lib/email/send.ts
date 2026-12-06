@@ -57,7 +57,7 @@ export async function sendOrderConfirmation(opts: {
 }) {
   return send({
     to: opts.to,
-    subject: `Order confirmed — ${opts.reference}`,
+    subject: `Thank you for your order — ${opts.reference}`,
     html: orderConfirmationHtml(opts),
   })
 }
@@ -72,7 +72,7 @@ export async function sendOrderShipped(opts: {
 }) {
   return send({
     to: opts.to,
-    subject: `Your order has shipped — ${opts.reference}`,
+    subject: `Your order is on its way — ${opts.reference}`,
     html: orderShippedHtml(opts),
   })
 }

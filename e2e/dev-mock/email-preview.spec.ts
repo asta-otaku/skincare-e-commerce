@@ -18,7 +18,10 @@ test("admin email preview renders every template, without the old glow lines", a
     all.push((await frame.getAttribute("srcdoc")) ?? "")
   }
   const html = all.join("\n")
-  expect(html).toContain("Your order is confirmed")
+  expect(html).toContain("Thank you for your order")
+  expect(html).toContain("We’re packing your order with care.")
+  expect(html).toContain("Your order is on its way")
+  expect(html).toContain("Packed with care and heading to you.")
   expect(html).toContain("Our team will be in touch to arrange delivery.")
   expect(html).not.toMatch(/glow is on the way|A little glow|glowing skin/i)
   expect(html).not.toMatch(/business days|Estimated delivery/i)

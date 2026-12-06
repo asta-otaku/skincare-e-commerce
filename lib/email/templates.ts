@@ -280,10 +280,10 @@ export function orderConfirmationHtml(opts: {
   const firstImage = opts.items.find(i => i.image)?.image || "/product-serum.png"
 
   return layout(
-    "Order confirmation",
+    "Thank you for your order",
     `${statusPill("Payment received")}
      <h2 style="margin:16px 0 12px;font-size:24px;line-height:1.25;font-weight:500;color:${BRAND.ink};">
-       Thank you, ${escapeHtml(opts.name)}
+       Hi ${escapeHtml(opts.name)}
      </h2>
      ${paragraph(
        `We’ve confirmed order <strong style="color:${BRAND.ink};">${escapeHtml(opts.reference)}</strong>.
@@ -307,12 +307,12 @@ export function orderConfirmationHtml(opts: {
      </table>
      ${ctaButton("View your orders", shopUrl("/account/orders"))}`,
     {
-      preheader: `Order ${opts.reference} confirmed — total ${naira(opts.total)}`,
+      preheader: `Thank you for your order ${opts.reference} (${naira(opts.total)}). We’re packing it with care.`,
       hero: heroBand({
         image: firstImage,
         eyebrow: "Order confirmed",
-        title: "Your order is confirmed",
-        subtitle: "We’re preparing your parcel with care.",
+        title: "Thank you for your order",
+        subtitle: "We’re packing your order with care.",
       }),
     },
   )
@@ -341,25 +341,25 @@ export function orderShippedHtml(opts: {
     : ""
 
   return layout(
-    "Your order has shipped",
+    "Your order is on its way",
     `${statusPill("Shipped")}
      <h2 style="margin:16px 0 12px;font-size:24px;line-height:1.25;font-weight:500;color:${BRAND.ink};">
-       On its way to you
+       Hi ${escapeHtml(opts.name)}
      </h2>
      ${paragraph(
-       `Hi ${escapeHtml(opts.name)}, order <strong style="color:${BRAND.ink};">${escapeHtml(opts.reference)}</strong> has left our care.
+       `Order <strong style="color:${BRAND.ink};">${escapeHtml(opts.reference)}</strong> has left our care.
         You’ll hear from us again when it’s delivered.`,
      )}
      ${gigBlock}
      ${itemStrip}
      ${ctaButton("Track in your account", shopUrl("/account/orders"))}`,
     {
-      preheader: `Order ${opts.reference} has shipped`,
+      preheader: `Your order ${opts.reference} is on its way. Packed with care and heading to you.`,
       hero: heroBand({
         image: "/brand-story.png",
         eyebrow: "Shipping update",
-        title: "Your parcel is moving",
-        subtitle: "Authentically packed. Carefully sent.",
+        title: "Your order is on its way",
+        subtitle: "Packed with care and heading to you.",
       }),
     },
   )
