@@ -123,12 +123,14 @@ export async function sendNewsletterWelcome(opts: { to: string; promoCode?: stri
 export async function sendContactNotify(opts: {
   name: string
   email: string
-  subject: string
+  phone: string
+  topic: string
+  orderNumber: string
   message: string
 }) {
   return send({
     to: emailTo(),
-    subject: `Contact: ${opts.subject || opts.name}`,
+    subject: `Contact: ${opts.topic} from ${opts.name}`,
     html: contactNotifyHtml(opts),
     replyTo: opts.email,
   })

@@ -91,7 +91,9 @@ const PREVIEWS = [
       contactNotifyHtml({
         name: "Chinedu Eze",
         email: "chinedu@example.com",
-        subject: "Product authenticity",
+        phone: "+234 800 000 0000",
+        topic: "Product advice",
+        orderNumber: "",
         message:
           "Hi HAYDA team,\n\nI wanted to confirm that the CeraVe products on your site are authentic before ordering in bulk.\n\nThanks!",
       }),

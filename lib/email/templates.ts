@@ -506,9 +506,15 @@ export function newsletterWelcomeHtml(opts: { promoCode: string }): string {
 export function contactNotifyHtml(opts: {
   name: string
   email: string
-  subject: string
+  /** Optional; "" when not given. */
+  phone: string
+  topic: string
+  /** Optional; "" when not given. */
+  orderNumber: string
   message: string
 }): string {
+  const row = (label: string, value: string, last = false) =>
+    `<p style="margin:0${last ? "" : " 0 8px"};"><strong>${label}:</strong> ${value}</p>`
   return layout(
     "New contact message",
     `${statusPill("Inbox")}
@@ -518,14 +524,18 @@ export function contactNotifyHtml(opts: {
      <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin:0 0 18px;background:${BRAND.cream};border:1px solid ${BRAND.line};">
        <tr>
          <td style="padding:20px 22px;font-family:system-ui,-apple-system,sans-serif;font-size:14px;line-height:1.7;color:${BRAND.ink};">
-           <p style="margin:0 0 8px;"><strong>From:</strong> ${escapeHtml(opts.name)} &lt;${escapeHtml(opts.email)}&gt;</p>
-           <p style="margin:0;"><strong>Subject:</strong> ${escapeHtml(opts.subject || "(none)")}</p>
+           ${row("Name", escapeHtml(opts.name))}
+           ${row("Email", escapeHtml(opts.email))}
+           ${row("Phone number", escapeHtml(opts.phone || "(not given)"))}
+           ${row("Topic", escapeHtml(opts.topic))}
+           ${row("Order number", escapeHtml(opts.orderNumber || "(not given)"), true)}
          </td>
        </tr>
      </table>
+     <p style="margin:0 0 8px;font-family:system-ui,-apple-system,sans-serif;font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:${BRAND.ink};font-weight:700;">Message</p>
      <p style="margin:0;font-family:system-ui,-apple-system,sans-serif;font-size:15px;font-weight:400;line-height:1.7;color:${BRAND.muted};white-space:pre-wrap;">${escapeHtml(opts.message)}</p>`,
     {
-      preheader: `Contact from ${opts.name}: ${opts.subject || "new message"}`,
+      preheader: `Contact from ${opts.name}: ${opts.topic}`,
       hero: heroBand({
         image: "/product-toner.png",
         eyebrow: "Admin alert",
