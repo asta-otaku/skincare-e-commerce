@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { DELIVERY_NOTE } from "@/lib/storefront-copy"
+import { DELIVERY_NOTE, DELIVERY_TIMES_NOTE } from "@/lib/storefront-copy"
 import { PageHeader } from "@/components/page-header"
 
 export const metadata: Metadata = {
@@ -25,6 +25,7 @@ export default function FaqPage() {
           <section className="space-y-3">
             <h2 className="font-serif text-xl font-medium text-foreground">Delivery</h2>
             <p>{DELIVERY_NOTE}</p>
+            <p>{DELIVERY_TIMES_NOTE}</p>
             <p>
               <Link href="/shipping" className={linkClass}>Delivery details</Link>
             </p>

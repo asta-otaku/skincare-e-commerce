@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { PageHeader } from "@/components/page-header"
-import { DELIVERY_NOTE, DELIVERY_SHORT } from "@/lib/storefront-copy"
+import { DELIVERY_NOTE, DELIVERY_TIMES_NOTE, DELIVERY_SHORT } from "@/lib/storefront-copy"
 
 export const metadata: Metadata = {
   title: "Delivery — HAYDA SKINCo.",
@@ -19,6 +19,7 @@ export default function ShippingPage() {
         <div className="space-y-4 text-sm font-light leading-relaxed text-foreground/85">
           <h2 className="font-serif text-xl font-medium text-foreground">How delivery works</h2>
           <p>{DELIVERY_NOTE}</p>
+          <p>{DELIVERY_TIMES_NOTE}</p>
           <p>
             We use the phone number and email address you give at checkout to reach you, so please
             check they are correct.

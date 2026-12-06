@@ -1,19 +1,23 @@
+import { DELIVERY_TIMES } from "@/lib/delivery/settings"
+
 /**
  * Shared storefront copy: the one source for delivery wording.
  *
- * Two delivery zones (see lib/gig/shipping.ts):
- * - Outside Oyo State: GIG Logistics terminal pickup, priced live and paid at checkout.
- * - Oyo / Ibadan: arranged manually after the order (no fee at checkout; the team contacts
- *   the customer). The DELIVERY_LINE_LABEL / DELIVERY_EMAIL_LINE below cover this manual case.
+ * Delivery zones and fees: lib/delivery/rules.ts. Owner-editable settings (Ibadan areas,
+ * fees, sale dates): Admin → Delivery. Delivery times: DELIVERY_TIMES in
+ * lib/delivery/settings.ts (shown at checkout, in order emails and in the FAQs).
+ * - Ibadan (owner's LGA list): the owner's rider. Standard or Express; a flat fee during a sale.
+ * - Rest of Nigeria, including the rest of Oyo State: GIG Logistics terminal pickup.
+ * - Outside Nigeria: arranged after the order (DELIVERY_LINE_LABEL / DELIVERY_EMAIL_LINE).
  * Pre-checkout surfaces (PDP, cart, banners) don't know the destination yet, so their wording
- * is zone-neutral. Do not promise free delivery, a flat fee, or a timeframe. Edit here, not in
- * the pages.
+ * stays general. Do not promise free delivery or a fee here. Edit here, not in the pages.
  *
  * Exports:
  * - DELIVERY_SHORT          short line for banners, cards and summaries
- * - DELIVERY_NOTE           full sentence shown pre-checkout and for the manual (Oyo) zone
+ * - DELIVERY_NOTE           full sentence shown pre-checkout, in the FAQs and on /shipping
+ * - DELIVERY_TIMES_NOTE     delivery times, for the FAQs and /shipping only
  * - DELIVERY_LINE_LABEL     order-summary line value when no fee applies (manual zone)
- * - DELIVERY_EMAIL_LINE     confirmation-email sentence for manual (Oyo) orders
+ * - DELIVERY_EMAIL_LINE     confirmation-email sentence for manual orders
  * - ANNOUNCEMENT_MESSAGES   rotating announcement bar
  * - SOCIAL_URLS / SOCIAL_LINKS
  */
@@ -21,7 +25,10 @@
 export const DELIVERY_SHORT = "Delivery options shown at checkout"
 
 export const DELIVERY_NOTE =
-  "Delivery options are shown at checkout. For destinations outside Oyo State, pick up at a GIG Logistics terminal (fee shown at checkout); for Ibadan orders, our team will contact you to arrange delivery after your order."
+  "Delivery options and fees are shown at checkout. In Ibadan, our own rider delivers to your door. Other states, including the rest of Oyo State, use GIG Logistics terminal pickup."
+
+/** Delivery times (client request: same times at checkout, in order emails and in the FAQs). */
+export const DELIVERY_TIMES_NOTE = `Ibadan Standard delivery takes ${DELIVERY_TIMES.standard.toLowerCase()} and Express arrives the ${DELIVERY_TIMES.express.toLowerCase()}. Delivery to other states takes ${DELIVERY_TIMES.otherStates.toLowerCase()}. During a sale, delivery fees and timings can differ; checkout always shows the options for your order.`
 
 export const DELIVERY_LINE_LABEL = "Arranged after order"
 
