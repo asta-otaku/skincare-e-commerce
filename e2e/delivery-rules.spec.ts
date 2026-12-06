@@ -13,6 +13,7 @@ import {
   resolveZone,
 } from "../lib/delivery/rules"
 import { dealOriginalUnit, productOriginalUnit } from "../lib/delivery/original-total"
+import { approxNigeriaLocation } from "../lib/delivery/geo"
 
 /**
  * The client's delivery test cases (HAYDA delivery note, Dec 2026), against the pure rules.
@@ -120,6 +121,16 @@ test.describe("zones and dates", () => {
     expect(productOriginalUnit(row, 1)).toBe(10_000) // unknown price -> base
     expect(dealOriginalUnit({ original_price: 30_000 })).toBe(30_000)
     expect(dealOriginalUnit({ items: [{ price: 5000 }, { price: 7000 }] })).toBe(12_000)
+  })
+
+  test("Home-delivery coordinates: checkout state names, including the capital", () => {
+    // Checkout sends country-state-city names; the capital is "Abuja Federal Capital Territory".
+    const abuja = approxNigeriaLocation("Abuja Federal Capital Territory", "Abuja")
+    expect(abuja?.Latitude).toBeCloseTo(9.06, 0)
+    expect(approxNigeriaLocation("FCT", "")).not.toBeNull()
+    // A town that isn't listed falls back to the state's centre.
+    expect(approxNigeriaLocation("Lagos", "Other (not listed)")).toEqual({ Latitude: 6.5243793, Longitude: 3.3792057 })
+    expect(approxNigeriaLocation("Atlantis", "Nowhere")).toBeNull()
   })
 
   test("Malformed stored settings fall back field by field", () => {
