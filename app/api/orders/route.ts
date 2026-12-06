@@ -16,7 +16,14 @@ import {
 import { bareDealId, dealSalePrice, isDealCartId } from "@/lib/deals"
 import { type CheckoutItem } from "@/lib/supabase/orders"
 import { isGigConfigured, GigApiError } from "@/lib/gig/client"
-import { parseGigOptionId, priceGigTerminalOption } from "@/lib/gig/shipping"
+import {
+  GIG_HOME_OPTION,
+  parseGigOptionId,
+  priceGigHomeDelivery,
+  priceGigTerminalOption,
+} from "@/lib/gig/shipping"
+import { gigStateIdByName } from "@/lib/delivery/zones"
+import { approxNigeriaLocation } from "@/lib/delivery/geo"
 import { getDeliverySettings } from "@/lib/delivery/settings-server"
 import { OTHER_AREA } from "@/lib/delivery/settings"
 import {
@@ -480,6 +487,38 @@ export async function POST(request: Request) {
         shippingCost = fee
         shippingMethod = GIG_FALLBACK_OPTION
         delivery = { provider: "gig", zone, optionId, fallback: true, feeNgn: fee, free }
+      } else if (optionId === GIG_HOME_OPTION) {
+        // Home delivery: re-priced from the address (never from client data).
+        const base = { provider: "gig", zone, optionId, mode: "home", free }
+        try {
+          if (!isGigConfigured()) throw new GigApiError("GIG is not configured", 503)
+          const stateId = await gigStateIdByName(shipping.state)
+          const location = approxNigeriaLocation(shipping.state, shipping.city)
+          const quote =
+            stateId != null && location
+              ? await priceGigHomeDelivery(stateId, location, { units: unitCount, subtotalNgn: subtotal })
+              : null
+          if (!quote) throw new ValidationError(DELIVERY_CHANGED)
+          shippingCost = free ? 0 : quote.priceNgn
+          shippingMethod = GIG_HOME_OPTION
+          delivery = {
+            ...base,
+            feeNgn: shippingCost,
+            ...(free ? { gigRateNgn: quote.priceNgn } : {}),
+            stationId: quote.stationId,
+            stationName: quote.stationName,
+          }
+        } catch (err) {
+          if (err instanceof ValidationError) throw err
+          const msg = err instanceof GigApiError ? err.message : "Could not price delivery"
+          console.error("[orders] GIG home pricing:", msg)
+          if (!free) {
+            return jsonError("Could not price delivery for your address. Please try again.", 502)
+          }
+          shippingCost = 0
+          shippingMethod = GIG_HOME_OPTION
+          delivery = { ...base, feeNgn: 0 }
+        }
       } else {
         const parsed = optionId ? parseGigOptionId(optionId) : null
         if (!parsed) throw new ValidationError("Choose a delivery option for your state.")

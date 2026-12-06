@@ -230,6 +230,26 @@ test.describe("delivery wording and checkout", () => {
     await expect(page.getByRole("main").getByText(/Ikeja Terminal/)).toBeVisible()
   })
 
+  test("Other states: choose GIG home delivery or terminal pickup", async ({ page }) => {
+    test.slow()
+    const bodies = await startCheckout(page, () => ({
+      ...GIG_LAGOS,
+      home: { id: "gig:home", label: "GIG Home Delivery", eta: "2 to 5 working days", feeNgn: 5200 },
+    }))
+    await selectDestination(page, "Lagos", "Ikeja")
+    const home = page.getByRole("radio", { name: /GIG Home Delivery/ })
+    await expect(home).toBeChecked() // listed first
+    expect(bodies.at(-1)).toMatchObject({ state: "Lagos", city: "Ikeja" })
+    await page.getByRole("radio", { name: /Ikeja Terminal/ }).check()
+    await gotoReview(page)
+    expect(naira(await value(page, "Delivery").innerText())).toBe(3500)
+
+    await page.getByRole("button", { name: "Edit" }).first().click()
+    await page.getByRole("radio", { name: /GIG Home Delivery/ }).check()
+    await gotoReview(page)
+    expect(naira(await value(page, "Delivery").innerText())).toBe(5200)
+  })
+
   test("GIG unavailable: the fallback price is offered", async ({ page }) => {
     test.slow()
     await startCheckout(page, () => ({

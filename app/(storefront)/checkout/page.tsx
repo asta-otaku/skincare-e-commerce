@@ -227,6 +227,7 @@ function toDeliveryOptions(data: {
   zone?: string;
   free?: boolean;
   options?: QuoteOption[];
+  home?: QuoteOption | null;
   fallback?: QuoteOption;
 }): DeliveryOption[] {
   const free = Boolean(data.free);
@@ -245,7 +246,17 @@ function toDeliveryOptions(data: {
       detail: [o.address, DELIVERY_TIMES.otherStates].filter(Boolean).join(" · "),
       feeNgn: free ? 0 : Number(o.priceNgn) || 0,
     }));
-    if (terminals.length) return terminals;
+    const home = data.home
+      ? [
+          {
+            id: data.home.id,
+            title: data.home.label ?? "GIG Home Delivery",
+            detail: `Delivered to your address · ${data.home.eta ?? DELIVERY_TIMES.otherStates}`,
+            feeNgn: Number(data.home.feeNgn) || 0,
+          },
+        ]
+      : [];
+    if (home.length || terminals.length) return [...home, ...terminals];
     if (data.fallback) {
       return [
         {
@@ -338,7 +349,9 @@ function DeliverySection({
         <legend className="mb-3 text-sm text-muted-foreground">
           {delivery.zone === "ibadan"
             ? "Delivered to your address by our rider in Ibadan."
-            : "Pick up from a GIG terminal near you."}{" "}
+            : delivery.options.some((o) => o.id === "gig:home")
+              ? "Delivered by GIG Logistics: to your address, or pick up from a GIG terminal near you."
+              : "Pick up from a GIG terminal near you."}{" "}
           {delivery.free
             ? "Your order qualifies for free delivery."
             : "The fee is added to your total."}
@@ -651,6 +664,7 @@ export default function CheckoutPage() {
             country,
             state,
             lga: quoteLga,
+            city: shipping.city,
             items: JSON.parse(quoteItems),
             subtotal,
           }),
@@ -684,7 +698,7 @@ export default function CheckoutPage() {
     };
     // Depends on the specific destination fields, not the whole shipping object.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shipping.country, shipping.state, quoteLga, hasDestination, quoteItems, subtotal]);
+  }, [shipping.country, shipping.state, shipping.city, quoteLga, hasDestination, quoteItems, subtotal]);
 
   // Prefill from default saved address + profile when signed in
   useEffect(() => {

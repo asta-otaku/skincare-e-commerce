@@ -142,6 +142,14 @@ export default function AccountOrderDetailPage({ params }: { params: Promise<{ i
         ))}
       </div>
 
+      {order.shippingAddress.delivery?.provider === "gig" && order.shippingAddress.delivery.mode === "home" && (
+        <div className="border border-border p-5 max-w-sm ml-auto">
+          <p className="text-xs font-light text-muted-foreground">
+            Home delivery with GIG Logistics. We’ll share your waybill once the parcel is booked.
+          </p>
+        </div>
+      )}
+
       {order.shippingAddress.delivery?.provider === "gig" && order.shippingAddress.delivery.fallback && (
         <div className="border border-border p-5 max-w-sm ml-auto">
           <p className="text-xs font-light text-muted-foreground">
@@ -164,7 +172,9 @@ export default function AccountOrderDetailPage({ params }: { params: Promise<{ i
         </div>
       )}
 
-      {order.shippingAddress.delivery?.provider === "gig" && !order.shippingAddress.delivery.fallback && (
+      {order.shippingAddress.delivery?.provider === "gig" &&
+        !order.shippingAddress.delivery.fallback &&
+        order.shippingAddress.delivery.mode !== "home" && (
         <div className="border border-border p-5 space-y-1 max-w-sm ml-auto">
           <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">GIG pickup terminal</p>
           <p className="text-sm font-medium">{order.shippingAddress.delivery.serviceCentreName}</p>

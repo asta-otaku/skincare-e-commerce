@@ -35,7 +35,9 @@ export async function sendOrderConfirmationIfNew(
     // Delivery line depends on the zone; manual zones use the default "we'll be in touch" line.
     const d = order.shippingAddress.delivery
     let deliveryLine: string | undefined
-    if (d?.provider === "gig" && d.fallback) {
+    if (d?.provider === "gig" && d.mode === "home") {
+      deliveryLine = `GIG Logistics will deliver your order to your address (${DELIVERY_TIMES.otherStates}). We’ll share your waybill once it’s booked.`
+    } else if (d?.provider === "gig" && d.fallback) {
       deliveryLine = `Your order will be sent with GIG Logistics (${DELIVERY_TIMES.otherStates}). We’ll confirm your nearest GIG terminal and share your waybill once it’s booked.`
     } else if (d?.provider === "gig") {
       deliveryLine = `Your parcel will be sent to the ${d.serviceCentreName ?? "GIG"} terminal for pickup (${DELIVERY_TIMES.otherStates}). We’ll share your waybill once it’s booked.`

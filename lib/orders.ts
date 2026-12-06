@@ -31,6 +31,8 @@ export type DeliveryInfo = {
   lga?: string
   area?: string
   areaListed?: boolean
+  /** GIG: "home" = delivered to the customer's address; absent = terminal pickup. */
+  mode?: "home"
   /** GIG: the live rate could not be fetched, so the owner's fallback price was charged. */
   fallback?: boolean
   /** GIG: the live rate when delivery was free (for the owner's reference). */

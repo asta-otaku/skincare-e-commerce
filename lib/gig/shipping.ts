@@ -8,7 +8,7 @@
 
 import { priceShipment } from "./pricing"
 import { getServiceCentresByStation, getStationsByState } from "./stations"
-import { GigPickUpOption } from "./types"
+import { GigPickUpOption, type GigLatLng } from "./types"
 
 function num(env: string | undefined, fallback: number): number {
   const n = Number(env)
@@ -142,5 +142,58 @@ export async function priceGigTerminalOption(
     serviceCentreName: centre.ServiceCentreName,
     address: (centre.Address ?? "").trim(),
     stationName: centre.StationName,
+  }
+}
+
+/** Option id for GIG home delivery. The server re-derives the destination from the address. */
+export const GIG_HOME_OPTION = "gig:home"
+
+export type GigHomeQuote = {
+  priceNgn: number
+  stationId: number
+  stationName: string
+}
+
+function distanceSq(a: GigLatLng, b: GigLatLng): number {
+  const dLat = a.Latitude - b.Latitude
+  const dLng = (a.Longitude - b.Longitude) * Math.cos((a.Latitude * Math.PI) / 180)
+  return dLat * dLat + dLng * dLng
+}
+
+/**
+ * Price GIG home delivery to an approximate receiver location: routed through the state's
+ * GIG station whose primary service centre is nearest. Returns null if GIG has no station
+ * with a service centre in the state. Throws on GIG API errors.
+ */
+export async function priceGigHomeDelivery(
+  stateId: number,
+  receiverLocation: GigLatLng,
+  cart: CartSummary,
+): Promise<GigHomeQuote | null> {
+  const stations = (await getStationsByState(stateId)).slice(0, gigConfig.maxStationsPerState())
+  const withCentres = await Promise.all(
+    stations.map(async station => ({ station, centre: (await getServiceCentresByStation(station.StationId))[0] })),
+  )
+  const candidates = withCentres.filter(c => c.centre)
+  if (!candidates.length) return null
+  const nearest = candidates.reduce((best, c) => {
+    const loc = { Latitude: Number(c.centre!.Latitude), Longitude: Number(c.centre!.Longitude) }
+    const bestLoc = { Latitude: Number(best.centre!.Latitude), Longitude: Number(best.centre!.Longitude) }
+    return distanceSq(loc, receiverLocation) < distanceSq(bestLoc, receiverLocation) ? c : best
+  })
+
+  const price = await priceShipment({
+    senderStationId: gigConfig.originStationId(),
+    receiverStationId: nearest.station.StationId,
+    senderLocation: gigConfig.originLocation(),
+    receiverLocation,
+    pickUpOptions: GigPickUpOption.HomeDelivery,
+    weightKg: cartWeightKg(cart),
+    valueNgn: cart.subtotalNgn,
+  })
+  return {
+    priceNgn: Math.round(price.GrandTotal),
+    stationId: nearest.station.StationId,
+    stationName: nearest.station.StationName,
   }
 }

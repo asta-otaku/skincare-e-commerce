@@ -1,5 +1,12 @@
 import { NextResponse } from "next/server"
-import { getGigTerminalOptions, type GigDeliveryOption } from "@/lib/gig/shipping"
+import {
+  GIG_HOME_OPTION,
+  getGigTerminalOptions,
+  priceGigHomeDelivery,
+  type GigDeliveryOption,
+  type GigHomeQuote,
+} from "@/lib/gig/shipping"
+import { approxNigeriaLocation } from "@/lib/delivery/geo"
 import { isGigConfigured, GigApiError, gigBaseUrl } from "@/lib/gig/client"
 import { gigStateIdByName } from "@/lib/delivery/zones"
 import { getDeliverySettings } from "@/lib/delivery/settings-server"
@@ -21,7 +28,8 @@ import { jsonError, readJsonObject } from "@/lib/api-guard"
  * Delivery options for a destination (country / state / Ibadan LGA) and cart.
  *
  *   ibadan -> { zone, saleActive, free, options: DeliveryOption[] }   (owner's rider)
- *   gig    -> { zone, saleActive, free, options: GigDeliveryOption[] } (live GIG terminals)
+ *   gig    -> { zone, saleActive, free, options: GigDeliveryOption[], home? } (live GIG
+ *             terminal pickup, plus home delivery to the town when GIG can price it)
  *             or { ..., fallback: DeliveryOption }  when GIG can't be priced and the owner
  *             has set a fallback price (or the order ships free)
  *   manual -> { zone }                                                 (outside Nigeria)
@@ -54,6 +62,7 @@ export async function POST(request: Request) {
     const country = String(raw.country ?? "").trim()
     const state = String(raw.state ?? "").trim()
     const lga = String(raw.lga ?? "").trim()
+    const city = String(raw.city ?? "").trim().slice(0, 80)
     if (!country || !state) return jsonError("Select your country and state.", 400)
 
     const lines = parseLines(raw.items)
@@ -92,12 +101,22 @@ export async function POST(request: Request) {
           }
 
     let options: GigDeliveryOption[] = []
+    let home: GigHomeQuote | null = null
     let gigFailed = !isGigConfigured()
     if (!gigFailed) {
       try {
         const stateId = await gigStateIdByName(state)
         if (stateId != null) {
-          options = await getGigTerminalOptions(stateId, { units, subtotalNgn: subtotal })
+          const cart = { units, subtotalNgn: subtotal }
+          const location = approxNigeriaLocation(state, city)
+          const [terminals, homeQuote] = await Promise.allSettled([
+            getGigTerminalOptions(stateId, cart),
+            location ? priceGigHomeDelivery(stateId, location, cart) : Promise.resolve(null),
+          ])
+          if (terminals.status === "fulfilled") options = terminals.value
+          if (homeQuote.status === "fulfilled") home = homeQuote.value
+          if (terminals.status === "rejected" && homeQuote.status === "rejected") throw terminals.reason
+          if (homeQuote.status === "rejected") console.error("[shipping/quote] home delivery:", String(homeQuote.reason))
         }
       } catch (err) {
         gigFailed = true
@@ -107,8 +126,17 @@ export async function POST(request: Request) {
       }
     }
 
-    if (options.length > 0) {
-      return NextResponse.json({ zone, saleActive, free, options })
+    const homeOption: DeliveryOption | null = home
+      ? {
+          id: GIG_HOME_OPTION,
+          label: "GIG Home Delivery",
+          eta: DELIVERY_TIMES.otherStates,
+          feeNgn: free ? 0 : home.priceNgn,
+        }
+      : null
+
+    if (options.length > 0 || homeOption) {
+      return NextResponse.json({ zone, saleActive, free, options, home: homeOption })
     }
     if (fallback) {
       return NextResponse.json({ zone, saleActive, free, options: [], fallback })
