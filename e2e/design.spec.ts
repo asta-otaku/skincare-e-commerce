@@ -115,13 +115,12 @@ test.describe("design: cart, search, checkout", () => {
 test.describe("design: serif figures", () => {
   const lining = (el: Element) => getComputedStyle(el).fontVariantNumeric
 
-  test("serif numbers use lining figures (stats, hero counter, ritual, PDP price, receipt total)", async ({ page }) => {
+  // The hero slide counter went with the slide controls (commit 5ad4d05), so it is no longer checked.
+  test("serif numbers use lining figures (stats, ritual, PDP price, receipt total)", async ({ page }) => {
     await page.goto("/")
     const stat = page.locator(".stats-row dd").first()
     await expect(stat).toBeAttached()
     expect(await stat.locator("span[aria-hidden]").first().evaluate(lining)).toContain("lining-nums")
-    const counter = page.getByRole("region", { name: "Featured campaigns" }).locator("span.font-serif").first()
-    expect(await counter.evaluate(lining)).toContain("lining-nums")
     const ritualNumber = page.locator(".ritual-card span.font-serif[aria-hidden]").first()
     if (await ritualNumber.count()) expect(await ritualNumber.evaluate(lining)).toContain("lining-nums")
 
