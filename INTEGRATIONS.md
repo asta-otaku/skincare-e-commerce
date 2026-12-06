@@ -442,7 +442,7 @@ MAILCHIMP_SERVER_PREFIX=us1
 
 **Integration options:**
 
-- Send via Resend/SendGrid to `hello@haydaskinco.com`
+- Send via Resend/SendGrid to `haydaskinco@gmail.com`
 - OR insert into a `contact_submissions` / `wholesale_enquiries` Supabase table for admin review
 
 ---

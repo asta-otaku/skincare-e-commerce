@@ -11,7 +11,7 @@ export function emailFrom(): string {
 }
 
 export function emailTo(): string {
-  return process.env.EMAIL_TO ?? "hello@haydaskinco.com"
+  return process.env.EMAIL_TO ?? "haydaskinco@gmail.com"
 }
 
 export const NEWSLETTER_PROMO_CODE = "WELCOME10"

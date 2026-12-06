@@ -30,8 +30,8 @@ export function HoldingPage() {
       </p>
       <ul className="mt-10 flex flex-col items-center gap-3 text-sm text-navy-deep sm:flex-row sm:gap-6">
         <li>
-          <a href="mailto:hello@haydaskinco.com" className="inline-flex min-h-11 items-center gap-2 underline-offset-4 hover:underline">
-            <Mail aria-hidden className="size-4 text-rose" /> hello@haydaskinco.com
+          <a href="mailto:haydaskinco@gmail.com" className="inline-flex min-h-11 items-center gap-2 underline-offset-4 hover:underline">
+            <Mail aria-hidden className="size-4 text-rose" /> haydaskinco@gmail.com
           </a>
         </li>
         <li>

@@ -60,8 +60,8 @@ export default function PrivacyPage() {
               Contact
             </Link>{" "}
             or{" "}
-            <a href="mailto:hello@haydaskinco.com" className="text-gold underline-offset-2 hover:underline">
-              hello@haydaskinco.com
+            <a href="mailto:haydaskinco@gmail.com" className="text-gold underline-offset-2 hover:underline">
+              haydaskinco@gmail.com
             </a>
             .
           </p>
@@ -71,8 +71,8 @@ export default function PrivacyPage() {
           <h2 className="font-serif text-xl font-medium text-foreground">Contact</h2>
           <p>
             Questions about this policy:{" "}
-            <a href="mailto:hello@haydaskinco.com" className="text-gold underline-offset-2 hover:underline">
-              hello@haydaskinco.com
+            <a href="mailto:haydaskinco@gmail.com" className="text-gold underline-offset-2 hover:underline">
+              haydaskinco@gmail.com
             </a>
           </p>
         </section>

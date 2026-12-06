@@ -72,8 +72,8 @@ export default function TermsPage() {
         <section className="space-y-3">
           <h2 className="font-serif text-xl font-medium text-foreground">Contact</h2>
           <p>
-            <a href="mailto:hello@haydaskinco.com" className="text-gold underline-offset-2 hover:underline">
-              hello@haydaskinco.com
+            <a href="mailto:haydaskinco@gmail.com" className="text-gold underline-offset-2 hover:underline">
+              haydaskinco@gmail.com
             </a>
           </p>
         </section>

@@ -114,8 +114,8 @@ export function SiteFooter() {
                 </a>
               </li>
               <li>
-                <a href="mailto:hello@haydaskinco.com" className="inline-flex min-h-6 items-center gap-2.5 hover:text-on-dark">
-                  <Mail aria-hidden className="size-4 shrink-0 text-blush" /> hello@haydaskinco.com
+                <a href="mailto:haydaskinco@gmail.com" className="inline-flex min-h-6 items-center gap-2.5 hover:text-on-dark">
+                  <Mail aria-hidden className="size-4 shrink-0 text-blush" /> haydaskinco@gmail.com
                 </a>
               </li>
             </ul>

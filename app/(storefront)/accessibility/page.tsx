@@ -32,8 +32,8 @@ export default function AccessibilityPage() {
               Contact
             </Link>{" "}
             or{" "}
-            <a href="mailto:hello@haydaskinco.com" className="text-gold underline-offset-2 hover:underline">
-              hello@haydaskinco.com
+            <a href="mailto:haydaskinco@gmail.com" className="text-gold underline-offset-2 hover:underline">
+              haydaskinco@gmail.com
             </a>
             .
           </p>

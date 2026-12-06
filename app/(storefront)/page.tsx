@@ -496,7 +496,7 @@ function OrganizationJsonLd() {
         image: `${siteUrl}/seo.png`,
         description:
           "Nigeria's hub for premium skincare. Authentic products from trusted brands, delivered nationwide.",
-        email: "hello@haydaskinco.com",
+        email: "haydaskinco@gmail.com",
         telephone: getWhatsAppDisplay(),
         address: {
           "@type": "PostalAddress",

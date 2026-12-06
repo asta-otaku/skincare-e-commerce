@@ -34,7 +34,7 @@ NEXT_PUBLIC_WHATSAPP_NUMBER=2348137309609
 
 ```env
 EMAIL_FROM=HAYDA SKINCo. <hello@haydaskinco.com>
-EMAIL_TO=hello@haydaskinco.com
+EMAIL_TO=haydaskinco@gmail.com
 ```
 
 Newsletter welcome uses promo code **`WELCOME10`** (seeded in migration 014 — 10% off).

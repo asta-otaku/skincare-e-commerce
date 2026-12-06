@@ -14,9 +14,8 @@ export const metadata: Metadata = {
 }
 
 const SUPPORT_EMAIL = "haydaskinco@gmail.com"
-// PENDING client confirmation: the handle given is "_haydaskinco", but SOCIAL_URLS.instagram
-// (lib/storefront-copy.ts) points at instagram.com/haydaskinco. The link uses SOCIAL_URLS.
-const INSTAGRAM_HANDLE = "_haydaskinco"
+// Confirmed by the client (Dec 2026); matches SOCIAL_URLS.instagram (instagram.com/haydaskinco).
+const INSTAGRAM_HANDLE = "haydaskinco"
 
 const linkClass = "font-medium text-foreground underline underline-offset-4 transition-colors hover:text-gold"
 

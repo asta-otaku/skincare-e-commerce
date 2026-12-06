@@ -69,7 +69,7 @@ test.describe("contact page", () => {
     await expect(main.getByRole("link", { name: "haydaskinco@gmail.com" })).toHaveAttribute("href", "mailto:haydaskinco@gmail.com")
     await expect(main.getByText("Mon to Sat, 9am to 6pm WAT. Sun, 12pm to 6pm WAT.")).toBeVisible()
     await expect(main.getByText("Ibadan, Nigeria. Nationwide delivery.")).toBeVisible()
-    await expect(main.getByRole("link", { name: "_haydaskinco on Instagram" })).toHaveAttribute("href", /instagram\.com\//)
+    await expect(main.getByRole("link", { name: "haydaskinco on Instagram" })).toHaveAttribute("href", /instagram\.com\//)
     await expect(main.getByText(/Message us your skin type, concerns and budget for a personal recommendation\./)).toBeVisible()
     await expect(main.getByRole("link", { name: "Visit our Wholesale page" })).toHaveAttribute("href", "/wholesale")
   })

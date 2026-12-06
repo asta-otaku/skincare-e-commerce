@@ -24,7 +24,7 @@ test.describe("holding page", () => {
     test(`${path} shows the holding page, noindex, no storefront chrome`, async ({ page }) => {
       await page.goto(path)
       await expect(page.getByRole("heading", { level: 1, name: HOLDING_HEADING })).toBeVisible()
-      await expect(page.getByRole("link", { name: /hello@haydaskinco\.com/ })).toHaveAttribute("href", "mailto:hello@haydaskinco.com")
+      await expect(page.getByRole("link", { name: /haydaskinco@gmail\.com/ })).toHaveAttribute("href", "mailto:haydaskinco@gmail.com")
       await expect(page.getByRole("link", { name: /WhatsApp/ })).toHaveAttribute("href", /wa\.me|whatsapp/)
       await expect(page.getByRole("link", { name: /Instagram/ })).toHaveAttribute("href", /instagram\.com/)
       await expect(page.getByRole("button", { name: /^Cart/ })).toHaveCount(0)

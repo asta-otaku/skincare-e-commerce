@@ -32,7 +32,7 @@ export default function ReturnsPage() {
             <p>
               Send the details through the{" "}
               <Link href="/contact" className={linkClass}>contact form</Link>, or email{" "}
-              <a href="mailto:hello@haydaskinco.com" className={linkClass}>hello@haydaskinco.com</a>.
+              <a href="mailto:haydaskinco@gmail.com" className={linkClass}>haydaskinco@gmail.com</a>.
             </p>
           </section>
 
