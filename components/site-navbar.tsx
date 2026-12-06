@@ -42,7 +42,7 @@ const SKIN_NEEDS = [
 
 const EXPLORE = [
   { label: "Journal", href: "/journal" },
-  { label: "Wholesale", href: "/wholesale" },
+  { label: "Shop Wholesale", href: "/wholesale" },
   { label: "About HAYDA", href: "/about" },
   { label: "Contact us", href: "/contact" },
 ]

@@ -32,6 +32,22 @@ test.describe("touch: header controls", () => {
   }
 })
 
+test.describe("touch: side menu links", () => {
+  test("the side menu lists Shop Wholesale, and it opens the wholesale page", async ({ page }) => {
+    await page.goto("/")
+    const header = page.getByRole("banner")
+    await waitForHydration(header.getByRole("button", { name: "Open menu" }))
+    await header.getByRole("button", { name: "Open menu" }).tap()
+    const nav = page.getByRole("dialog", { name: "Menu" }).getByRole("navigation", { name: "Mobile" })
+    const wholesale = nav.getByRole("link", { name: "Shop Wholesale" })
+    await expect(wholesale).toBeVisible()
+    await expect(wholesale).toHaveAttribute("href", "/wholesale")
+    await wholesale.tap()
+    await expect(page).toHaveURL(/\/wholesale$/)
+    await expect(page.getByRole("heading", { level: 1, name: "Wholesale Store" })).toBeVisible()
+  })
+})
+
 test.describe("touch: layout", () => {
   for (const path of ["/", "/shop"]) {
     test(`${path}: nothing widens the page past the phone screen`, async ({ page }) => {
