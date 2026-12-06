@@ -6,6 +6,7 @@ import { useEffect, useState } from "react"
 import { useAdminAuth } from "@/components/admin-auth-provider"
 import {
   LayoutDashboard,
+  Truck,
   Package,
   BookOpen,
   Users,
@@ -84,6 +85,12 @@ const NAV: NavItem[] = [
     label: "Journals",
     href: "/admin/journals",
     icon: BookOpen,
+  },
+  {
+    label: "Delivery",
+    href: "/admin/delivery",
+    icon: Truck,
+    fullAdmin: true,
   },
   // {
   //   label: "Emails",

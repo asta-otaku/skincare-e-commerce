@@ -17,7 +17,17 @@ import { bareDealId, dealSalePrice, isDealCartId } from "@/lib/deals"
 import { type CheckoutItem } from "@/lib/supabase/orders"
 import { isGigConfigured, GigApiError } from "@/lib/gig/client"
 import { parseGigOptionId, priceGigTerminalOption } from "@/lib/gig/shipping"
-import { resolveDeliveryZone, deliveryConfig } from "@/lib/delivery/zones"
+import { getDeliverySettings } from "@/lib/delivery/settings-server"
+import { OTHER_AREA } from "@/lib/delivery/settings"
+import {
+  GIG_FALLBACK_OPTION,
+  findIbadanLga,
+  gigFallbackFee,
+  ibadanOptions,
+  isFreeDelivery,
+  resolveZone,
+} from "@/lib/delivery/rules"
+import { allowedSkuPrices, dealOriginalUnit, productOriginalUnit } from "@/lib/delivery/original-total"
 import { clientIp, rateLimit, rateLimitResponse } from "@/lib/rate-limit"
 import { getSiteUrl } from "@/lib/site"
 import { isMissingArchiveColumn, markArchiveColumnMissing } from "@/lib/supabase/archive-column"
@@ -41,6 +51,9 @@ type Shipping = {
   state: string
   zip: string
   country: string
+  /** Oyo State only: the Ibadan LGA (or "Elsewhere in Oyo State") and area chosen. */
+  lga: string
+  area: string
   shippingMethod: "standard" | "express"
 }
 
@@ -49,7 +62,10 @@ type Body = {
   shipping: Shipping
   paymentMethod: PaymentMethod
   promoCodes: string[]
-  /** Chosen GIG terminal option id, e.g. "gig:4:540". Null for non-GIG zones. */
+  /**
+   * Chosen delivery option: "ibadan:sale" | "ibadan:standard" | "ibadan:express",
+   * a GIG terminal "gig:4:540", or "gig:fallback". Null for the manual zone.
+   */
   deliveryOptionId: string | null
 }
 
@@ -117,6 +133,8 @@ function parseBody(raw: Record<string, unknown>): Body {
     state: stringField(ship, "state", 80, "State"),
     zip: stringField(ship, "zip", 20, "Postal code"),
     country: stringField(ship, "country", 60, "Country") || "Nigeria",
+    lga: stringField(ship, "lga", 80, "Local government area"),
+    area: stringField(ship, "area", 80, "Area"),
     shippingMethod: method,
   }
   if (!shipping.email || !shipping.address || !shipping.city) {
@@ -215,17 +233,6 @@ function resolveCheckoutOrigin(request: Request): string {
   return site
 }
 
-function allowedSkuPrices(basePrice: number, variants: unknown): Set<number> {
-  const allowed = new Set<number>([Math.round(basePrice)])
-  if (!Array.isArray(variants)) return allowed
-  for (const entry of variants) {
-    const v = (entry ?? {}) as { price?: unknown; listPrice?: unknown }
-    const p = Math.round(Number(v.price ?? v.listPrice ?? NaN))
-    if (Number.isFinite(p) && p > 0) allowed.add(p)
-  }
-  return allowed
-}
-
 export async function POST(request: Request) {
   // Holding page until launch: no orders or form posts from stale tabs (lib/holding.ts).
   if (SITE_HOLDING) return holdingResponse()
@@ -304,6 +311,8 @@ export async function POST(request: Request) {
 
     const problems: string[] = []
     const pricedLines: PricedLine[] = []
+    /** Regular (pre-sale, pre-discount) items total: decides free delivery during a sale. */
+    let originalTotal = 0
     const stockDemand = new Map<string, { need: number; name: string }>()
 
     function addDemand(pid: string, need: number, name: string) {
@@ -339,9 +348,8 @@ export async function POST(request: Request) {
           }
           addDemand(cid, cqty, String(prow.name || di.name || cid))
         }
-        const originalPrice =
-          Number(deal.original_price) ||
-          dealItems.reduce((s, i) => s + Number(i.price || 0), 0)
+        const originalPrice = dealOriginalUnit(deal)
+        originalTotal += originalPrice * qty
         const discountPct = Math.min(100, Math.max(0, Number(deal.discount_pct ?? 0)))
         const salePrice = dealSalePrice({
           originalPrice,
@@ -382,6 +390,8 @@ export async function POST(request: Request) {
       const allowed = allowedSkuPrices(basePrice, row.variants)
       const requestedSku = item.skuPrice != null ? Math.round(Number(item.skuPrice)) : basePrice
       const skuPrice = allowed.has(requestedSku) ? requestedSku : basePrice
+
+      originalTotal += productOriginalUnit(row, item.skuPrice) * qty
 
       const unit = calculateUnitPrice({
         basePrice,
@@ -427,50 +437,87 @@ export async function POST(request: Request) {
     const subtotal = pricedLines.reduce((s, i) => s + i.price * i.quantity, 0)
     const unitCount = pricedLines.reduce((s, i) => s + i.quantity, 0)
 
-    // Delivery fee, computed AUTHORITATIVELY server-side (client fee is never trusted):
-    //   - ibadan_flat: flat Ibadan fee.
-    //   - gig:         the chosen GIG terminal option, re-priced live via /price/v3.
-    //   - oyo_manual / manual: no fee now; admin follows up on the price.
-    const zone = resolveDeliveryZone({
-      country: shipping.country,
-      state: shipping.state,
-      city: shipping.city,
-    })
+    // Delivery fee, computed AUTHORITATIVELY server-side (client fee is never trusted).
+    // Rules: lib/delivery/rules.ts. Settings: Admin -> Delivery (lib/delivery/settings.ts).
+    const settings = await getDeliverySettings()
+    const now = new Date()
+    const zone = resolveZone(
+      { country: shipping.country, state: shipping.state, lga: shipping.lga },
+      settings,
+    )
+    const free = isFreeDelivery(zone, originalTotal, settings, now)
+    const optionId = body.deliveryOptionId ?? ""
     let shippingMethod = "manual"
     let shippingCost = 0
     let delivery: Record<string, unknown> = { provider: "manual", zone, needsQuote: true }
+    const DELIVERY_CHANGED =
+      "Delivery options have changed. Please choose your delivery option again."
 
-    if (zone === "ibadan_flat") {
-      shippingCost = deliveryConfig.flatIbadanFeeNgn()
-      shippingMethod = "flat:ibadan"
-      delivery = { provider: "flat", zone, feeNgn: shippingCost }
-    } else if (zone === "gig") {
-      const parsed = body.deliveryOptionId ? parseGigOptionId(body.deliveryOptionId) : null
-      if (!parsed) {
-        throw new ValidationError("Choose a delivery option for your state.")
+    if (zone === "ibadan") {
+      const lga = findIbadanLga(settings, shipping.lga)
+      const option = ibadanOptions(originalTotal, settings, now).find(o => o.id === optionId)
+      if (!option) throw new ValidationError(DELIVERY_CHANGED)
+      shippingCost = option.feeNgn
+      shippingMethod = option.id
+      delivery = {
+        provider: "rider",
+        zone,
+        option: option.id,
+        label: option.label,
+        eta: option.eta,
+        feeNgn: shippingCost,
+        free,
+        lga: lga?.lga ?? shipping.lga,
+        area: shipping.area || OTHER_AREA,
+        areaListed: Boolean(lga?.areas.some(a => a.toLowerCase() === shipping.area.toLowerCase())),
       }
-      if (!isGigConfigured()) return jsonError("Delivery pricing is unavailable.", 503)
-      try {
-        const quote = await priceGigTerminalOption(parsed.stationId, parsed.serviceCentreId, {
-          units: unitCount,
-          subtotalNgn: subtotal,
-        })
-        shippingCost = quote.priceNgn
-        shippingMethod = body.deliveryOptionId as string
-        delivery = {
+    } else if (zone === "gig") {
+      if (optionId === GIG_FALLBACK_OPTION) {
+        // Shown only when GIG couldn't be priced at checkout. The owner books the waybill
+        // herself (no automatic booking), so she confirms the terminal with the customer.
+        const fee = free ? 0 : gigFallbackFee(settings, shipping.state)
+        if (fee == null) throw new ValidationError(DELIVERY_CHANGED)
+        shippingCost = fee
+        shippingMethod = GIG_FALLBACK_OPTION
+        delivery = { provider: "gig", zone, optionId, fallback: true, feeNgn: fee, free }
+      } else {
+        const parsed = optionId ? parseGigOptionId(optionId) : null
+        if (!parsed) throw new ValidationError("Choose a delivery option for your state.")
+        shippingMethod = optionId
+        const base = {
           provider: "gig",
           zone,
-          optionId: body.deliveryOptionId,
+          optionId,
           stationId: parsed.stationId,
           serviceCentreId: parsed.serviceCentreId,
-          stationName: quote.stationName,
-          serviceCentreName: quote.serviceCentreName,
-          address: quote.address,
+          free,
         }
-      } catch (err) {
-        const msg = err instanceof GigApiError ? err.message : "Could not price delivery"
-        console.error("[orders] GIG pricing:", msg)
-        return jsonError("Could not price delivery for your address. Please try again.", 502)
+        try {
+          if (!isGigConfigured()) throw new GigApiError("GIG is not configured", 503)
+          const quote = await priceGigTerminalOption(parsed.stationId, parsed.serviceCentreId, {
+            units: unitCount,
+            subtotalNgn: subtotal,
+          })
+          shippingCost = free ? 0 : quote.priceNgn
+          delivery = {
+            ...base,
+            feeNgn: shippingCost,
+            ...(free ? { gigRateNgn: quote.priceNgn } : {}),
+            stationName: quote.stationName,
+            serviceCentreName: quote.serviceCentreName,
+            address: quote.address,
+          }
+        } catch (err) {
+          const msg = err instanceof GigApiError ? err.message : "Could not price delivery"
+          console.error("[orders] GIG pricing:", msg)
+          if (free) {
+            // Free either way: keep the chosen terminal ids; the owner sees the rest in GIG.
+            shippingCost = 0
+            delivery = { ...base, feeNgn: 0 }
+          } else {
+            return jsonError("Could not price delivery for your address. Please try again.", 502)
+          }
+        }
       }
     }
 

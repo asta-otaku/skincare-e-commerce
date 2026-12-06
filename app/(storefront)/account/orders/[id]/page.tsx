@@ -142,7 +142,29 @@ export default function AccountOrderDetailPage({ params }: { params: Promise<{ i
         ))}
       </div>
 
-      {order.shippingAddress.delivery?.provider === "gig" && (
+      {order.shippingAddress.delivery?.provider === "gig" && order.shippingAddress.delivery.fallback && (
+        <div className="border border-border p-5 max-w-sm ml-auto">
+          <p className="text-xs font-light text-muted-foreground">
+            Delivery with GIG Logistics. We’ll confirm your nearest GIG terminal and share your waybill once
+            the parcel is booked.
+          </p>
+        </div>
+      )}
+
+      {order.shippingAddress.delivery?.provider === "rider" && (
+        <div className="border border-border p-5 space-y-1 max-w-sm ml-auto">
+          <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
+            {order.shippingAddress.delivery.label ?? "Ibadan delivery"}
+          </p>
+          <p className="text-xs font-light text-muted-foreground">
+            {order.shippingAddress.delivery.eta
+              ? `Delivered by our rider within Ibadan: ${order.shippingAddress.delivery.eta.toLowerCase()}.`
+              : "Delivered by our rider within Ibadan. We’ll share the dispatch details with you."}
+          </p>
+        </div>
+      )}
+
+      {order.shippingAddress.delivery?.provider === "gig" && !order.shippingAddress.delivery.fallback && (
         <div className="border border-border p-5 space-y-1 max-w-sm ml-auto">
           <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">GIG pickup terminal</p>
           <p className="text-sm font-medium">{order.shippingAddress.delivery.serviceCentreName}</p>
@@ -186,7 +208,12 @@ export default function AccountOrderDetailPage({ params }: { params: Promise<{ i
         <div className="flex justify-between text-sm">
           <span className="font-light text-muted-foreground">Delivery</span>
           {/* Delivery is quoted and paid after the order; older orders may carry a fee. */}
-          <span>{order.shippingCost === 0 ? DELIVERY_LINE_LABEL : formatPrice(order.shippingCost)}</span>
+          <span>{order.shippingCost > 0
+              ? formatPrice(order.shippingCost)
+              : order.shippingAddress.delivery?.free ||
+                  (order.shippingAddress.delivery && order.shippingAddress.delivery.provider !== "manual")
+                ? "Free"
+                : DELIVERY_LINE_LABEL}</span>
         </div>
         <div className="flex justify-between text-sm">
           <span className="font-light text-muted-foreground">VAT</span>

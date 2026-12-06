@@ -25,6 +25,12 @@ import { Money } from "@/components/ui/price";
 import { MoneyTicker } from "@/components/motion/money-ticker";
 import { BrandLogo } from "@/components/brand-logo";
 import { DELIVERY_LINE_LABEL } from "@/lib/storefront-copy";
+import {
+  DELIVERY_TIMES,
+  ELSEWHERE_IN_OYO,
+  OTHER_AREA,
+  type IbadanLga,
+} from "@/lib/delivery/settings";
 import { getUnitPriceForQuantity } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import {
@@ -48,9 +54,26 @@ function splitName(fullName: string): { firstName: string; lastName: string } {
   return { firstName: parts[0], lastName: parts.slice(1).join(" ") };
 }
 
+/** Oyo addresses are saved with city "Area, LGA" (or just "LGA"): split them back out. */
+function ibadanFromCity(state: string, city: string): { lga: string; area: string } {
+  if (state.trim().toLowerCase() !== "oyo" || !city) return { lga: "", area: "" };
+  const i = city.lastIndexOf(", ");
+  return i > 0
+    ? { lga: city.slice(i + 2), area: city.slice(0, i) }
+    : { lga: city, area: OTHER_AREA };
+}
+
+/** The city string stored for an Oyo address. */
+function oyoCity(lga: string, area: string, town: string): string {
+  if (lga === ELSEWHERE_IN_OYO) return town;
+  if (!lga || !area) return "";
+  return area === OTHER_AREA ? lga : `${area}, ${lga}`;
+}
+
 function addressToShipping(addr: Address, email: string) {
   const { firstName, lastName } = splitName(addr.full_name);
   return {
+    ...ibadanFromCity(addr.state, addr.city),
     firstName,
     lastName,
     email,
@@ -152,29 +175,90 @@ type ShippingData = {
   state: string;
   stateCode: string;
   city: string;
+  /** Oyo State only: an Ibadan LGA from the owner's list, or ELSEWHERE_IN_OYO. */
+  lga: string;
+  /** Oyo State only: the Ibadan area (or OTHER_AREA), or the town when ELSEWHERE_IN_OYO. */
+  area: string;
   zip: string;
   shippingMethod: "standard" | "express";
 };
 
+/** One delivery choice at checkout (Ibadan rider option, GIG terminal, or GIG fallback). */
 type DeliveryOption = {
   id: string;
-  stationName: string;
-  serviceCentreName: string;
-  address: string;
-  priceNgn: number;
+  title: string;
+  detail: string;
+  feeNgn: number;
 };
 
-type DeliveryZone = "gig" | "ibadan_flat" | "oyo_manual" | "manual";
+type DeliveryZone = "ibadan" | "gig" | "manual";
 
 type DeliveryState = {
   zone: DeliveryZone | null;
   options: DeliveryOption[];
   selectedId: string | null;
-  /** Flat fee (NGN) for the Ibadan zone. */
-  feeNgn: number;
+  /** Free delivery applies (sale rules). */
+  free: boolean;
   loading: boolean;
   error: string;
 };
+
+const EMPTY_DELIVERY: DeliveryState = {
+  zone: null,
+  options: [],
+  selectedId: null,
+  free: false,
+  loading: false,
+  error: "",
+};
+
+type QuoteOption = {
+  id: string;
+  label?: string;
+  eta?: string;
+  feeNgn?: number;
+  serviceCentreName?: string;
+  address?: string;
+  priceNgn?: number;
+};
+
+/** Map a /api/shipping/quote response to checkout options. */
+function toDeliveryOptions(data: {
+  zone?: string;
+  free?: boolean;
+  options?: QuoteOption[];
+  fallback?: QuoteOption;
+}): DeliveryOption[] {
+  const free = Boolean(data.free);
+  if (data.zone === "ibadan") {
+    return (data.options ?? []).map((o) => ({
+      id: o.id,
+      title: o.label ?? "Ibadan delivery",
+      detail: o.eta ?? "",
+      feeNgn: Number(o.feeNgn) || 0,
+    }));
+  }
+  if (data.zone === "gig") {
+    const terminals = (data.options ?? []).map((o) => ({
+      id: o.id,
+      title: `GIG Terminal Pickup — ${o.serviceCentreName ?? "GIG"}`,
+      detail: [o.address, DELIVERY_TIMES.otherStates].filter(Boolean).join(" · "),
+      feeNgn: free ? 0 : Number(o.priceNgn) || 0,
+    }));
+    if (terminals.length) return terminals;
+    if (data.fallback) {
+      return [
+        {
+          id: data.fallback.id,
+          title: data.fallback.label ?? "GIG delivery",
+          detail: `We’ll confirm your nearest GIG terminal after you order · ${DELIVERY_TIMES.otherStates}`,
+          feeNgn: Number(data.fallback.feeNgn) || 0,
+        },
+      ];
+    }
+  }
+  return [];
+}
 
 type AppliedPromo = {
   code: string;
@@ -223,7 +307,7 @@ function DeliverySection({
   if (!hasDestination) {
     return (
       <NoteBox>
-        Select your country, state and city above to see delivery options and
+        Select your country, state and area above to see delivery options and
         pricing.
       </NoteBox>
     );
@@ -245,29 +329,19 @@ function DeliverySection({
       </p>
     );
   }
-  if (delivery.zone === "ibadan_flat") {
-    return (
-      <NoteBox>
-        <span className="font-medium">Home delivery within Ibadan</span> — a flat{" "}
-        <Money amount={delivery.feeNgn} /> delivery fee is added to your total.
-      </NoteBox>
-    );
-  }
-  if (delivery.zone === "oyo_manual") {
-    return (
-      <NoteBox>
-        You’re outside Ibadan in Oyo State. {MANUAL_ZONE_NOTE}
-      </NoteBox>
-    );
-  }
   if (delivery.zone === "manual") {
     return <NoteBox>{MANUAL_ZONE_NOTE}</NoteBox>;
   }
-  if (delivery.zone === "gig" && delivery.options.length > 0) {
+  if (delivery.options.length > 0) {
     return (
       <fieldset>
         <legend className="mb-3 text-sm text-muted-foreground">
-          Pick up from a GIG terminal near you. The fee is added to your total.
+          {delivery.zone === "ibadan"
+            ? "Delivered to your address by our rider in Ibadan."
+            : "Pick up from a GIG terminal near you."}{" "}
+          {delivery.free
+            ? "Your order qualifies for free delivery."
+            : "The fee is added to your total."}
         </legend>
         <div className="space-y-2">
           {delivery.options.map((o) => {
@@ -292,17 +366,15 @@ function DeliverySection({
                   data-focus="custom"
                 />
                 <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium">
-                    GIG Terminal Pickup — {o.serviceCentreName}
-                  </span>
-                  {o.address && (
+                  <span className="block text-sm font-medium">{o.title}</span>
+                  {o.detail && (
                     <span className="block text-sm text-muted-foreground">
-                      {o.address}
+                      {o.detail}
                     </span>
                   )}
                 </span>
                 <span className="shrink-0 text-sm font-medium tabular-nums">
-                  <Money amount={o.priceNgn} />
+                  {o.feeNgn > 0 ? <Money amount={o.feeNgn} /> : "Free"}
                 </span>
               </label>
             );
@@ -364,6 +436,8 @@ export default function CheckoutPage() {
     state: "",
     stateCode: "",
     city: "",
+    lga: "",
+    area: "",
     zip: "",
     shippingMethod: "standard",
   });
@@ -372,14 +446,9 @@ export default function CheckoutPage() {
   const [countryOptions, setCountryOptions] = useState<GeoItem[]>([]);
   const [stateOptions, setStateOptions] = useState<GeoItem[]>([]);
   const [cityOptions, setCityOptions] = useState<string[]>([]);
-  const [delivery, setDelivery] = useState<DeliveryState>({
-    zone: null,
-    options: [],
-    selectedId: null,
-    feeNgn: 0,
-    loading: false,
-    error: "",
-  });
+  /** Oyo State only: the owner's Ibadan LGA -> areas list (from /api/geo/cities). */
+  const [ibadanLgas, setIbadanLgas] = useState<IbadanLga[]>([]);
+  const [delivery, setDelivery] = useState<DeliveryState>(EMPTY_DELIVERY);
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("card");
 
@@ -395,7 +464,6 @@ export default function CheckoutPage() {
   const [payError, setPayError] = useState("");
   const [orderRef, setOrderRef] = useState<string | null>(null);
   const pointsBalance = session ? loadedPoints : 0;
-  const unitCount = items.reduce((s, i) => s + i.quantity, 0);
 
   useEffect(() => {
     appliedRef.current = appliedPromos;
@@ -521,6 +589,7 @@ export default function CheckoutPage() {
     (async () => {
       if (!country || !state) {
         setCityOptions([]);
+        setIbadanLgas([]);
         return;
       }
       try {
@@ -528,7 +597,18 @@ export default function CheckoutPage() {
           `/api/geo/cities?country=${encodeURIComponent(country)}&state=${encodeURIComponent(state)}`,
         );
         const data = await res.json();
-        if (!cancelled && Array.isArray(data.cities)) setCityOptions(data.cities);
+        if (cancelled) return;
+        if (Array.isArray(data.cities)) setCityOptions(data.cities);
+        const lgas: IbadanLga[] = Array.isArray(data.ibadanLgas) ? data.ibadanLgas : [];
+        setIbadanLgas(lgas);
+        // A prefilled Oyo LGA that is no longer on the owner's list must be chosen again.
+        setShipping((prev) =>
+          !prev.lga ||
+          prev.lga === ELSEWHERE_IN_OYO ||
+          lgas.some((l) => l.lga === prev.lga)
+            ? prev
+            : { ...prev, lga: "", area: "", city: "" },
+        );
       } catch {
         /* keep empty */
       }
@@ -538,13 +618,28 @@ export default function CheckoutPage() {
     };
   }, [shipping.countryCode, shipping.stateCode]);
 
+  const isOyo = shipping.countryCode === "NG" && shipping.stateCode === "OY";
+  const hasDestination = Boolean(
+    shipping.country && shipping.state && shipping.city && (!isOyo || shipping.lga),
+  );
+  // Ibadan rates are decided by the LGA; "Elsewhere in Oyo State" is priced like any other state.
+  const quoteLga = isOyo && shipping.lga !== ELSEWHERE_IN_OYO ? shipping.lga : "";
+  // The server prices free delivery from the cart's original prices (client prices ignored).
+  const quoteItems = JSON.stringify(
+    items.map((i) => ({
+      productId: i.id,
+      quantity: i.quantity,
+      skuPrice: i.skuPrice ?? i.listPrice ?? i.price,
+    })),
+  );
+
   // Fetch the delivery quote whenever the destination (or cart) changes.
   useEffect(() => {
-    const { country, state, city } = shipping;
+    const { country, state } = shipping;
     let cancelled = false;
     (async () => {
-      if (!country || !state || !city) {
-        setDelivery({ zone: null, options: [], selectedId: null, feeNgn: 0, loading: false, error: "" });
+      if (!hasDestination) {
+        setDelivery(EMPTY_DELIVERY);
         return;
       }
       setDelivery((d) => ({ ...d, loading: true, error: "" }));
@@ -552,39 +647,36 @@ export default function CheckoutPage() {
         const res = await fetch("/api/shipping/quote", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ country, state, city, units: unitCount, subtotal }),
+          body: JSON.stringify({
+            country,
+            state,
+            lga: quoteLga,
+            items: JSON.parse(quoteItems),
+            subtotal,
+          }),
         });
         const data = await res.json();
         if (cancelled) return;
         if (!res.ok) {
-          setDelivery({ zone: null, options: [], selectedId: null, feeNgn: 0, loading: false, error: data.error ?? "Could not load delivery options." });
+          setDelivery({ ...EMPTY_DELIVERY, error: data.error ?? "Could not load delivery options." });
           return;
         }
-        if (data.zone === "gig") {
-          const options: DeliveryOption[] = (
-            Array.isArray(data.options) ? data.options : []
-          ).map((o: DeliveryOption) => ({
-            id: o.id,
-            stationName: o.stationName,
-            serviceCentreName: o.serviceCentreName,
-            address: o.address,
-            priceNgn: o.priceNgn,
-          }));
+        if (data.zone === "ibadan" || data.zone === "gig") {
+          const options = toDeliveryOptions(data);
           setDelivery((prev) => ({
-            zone: "gig",
+            zone: data.zone,
             options,
-            selectedId: options.find((o) => o.id === prev.selectedId)?.id ?? options[0]?.id ?? null,
-            feeNgn: 0,
+            selectedId:
+              options.find((o) => o.id === prev.selectedId)?.id ?? options[0]?.id ?? null,
+            free: Boolean(data.free),
             loading: false,
-            error: options.length ? "" : "No GIG terminals are available for this state yet.",
+            error: options.length ? "" : "No delivery options are available for this address yet.",
           }));
-        } else if (data.zone === "ibadan_flat") {
-          setDelivery({ zone: "ibadan_flat", options: [], selectedId: null, feeNgn: Number(data.feeNgn) || 0, loading: false, error: "" });
         } else {
-          setDelivery({ zone: data.zone === "oyo_manual" ? "oyo_manual" : "manual", options: [], selectedId: null, feeNgn: 0, loading: false, error: "" });
+          setDelivery({ ...EMPTY_DELIVERY, zone: "manual" });
         }
       } catch {
-        if (!cancelled) setDelivery({ zone: null, options: [], selectedId: null, feeNgn: 0, loading: false, error: "Could not load delivery options." });
+        if (!cancelled) setDelivery({ ...EMPTY_DELIVERY, error: "Could not load delivery options." });
       }
     })();
     return () => {
@@ -592,7 +684,7 @@ export default function CheckoutPage() {
     };
     // Depends on the specific destination fields, not the whole shipping object.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shipping.country, shipping.state, shipping.city, unitCount, subtotal]);
+  }, [shipping.country, shipping.state, quoteLga, hasDestination, quoteItems, subtotal]);
 
   // Prefill from default saved address + profile when signed in
   useEffect(() => {
@@ -752,26 +844,16 @@ export default function CheckoutPage() {
     }, 0),
   );
   const selectedOption =
-    delivery.zone === "gig"
-      ? (delivery.options.find((o) => o.id === delivery.selectedId) ?? null)
-      : null;
-  const shippingCost =
-    delivery.zone === "gig"
-      ? (selectedOption?.priceNgn ?? 0)
-      : delivery.zone === "ibadan_flat"
-        ? delivery.feeNgn
-        : 0;
-  const hasDestination = Boolean(
-    shipping.country && shipping.state && shipping.city,
-  );
-  // Ready to continue once the destination is chosen and (for GIG) a terminal is selected.
+    delivery.options.find((o) => o.id === delivery.selectedId) ?? null;
+  const shippingCost = selectedOption?.feeNgn ?? 0;
+  /** "Delivery: Free" in the summaries (a chosen option with no fee). */
+  const deliveryFree = Boolean(selectedOption) && shippingCost === 0;
+  // Ready to continue once the destination is chosen and (outside the manual zone) an option is selected.
   const deliveryReady =
     hasDestination &&
     !delivery.loading &&
-    (delivery.zone === "ibadan_flat" ||
-      delivery.zone === "oyo_manual" ||
-      delivery.zone === "manual" ||
-      (delivery.zone === "gig" && Boolean(selectedOption)));
+    !delivery.error &&
+    (delivery.zone === "manual" || Boolean(selectedOption));
 
   const tax = Math.round(subtotal * 0.075);
   const total = Math.max(0, subtotal - discount + shippingCost + tax);
@@ -840,7 +922,7 @@ export default function CheckoutPage() {
           }),
           shipping,
           deliveryOptionId:
-            delivery.zone === "gig" ? delivery.selectedId : null,
+            delivery.zone === "manual" ? null : delivery.selectedId,
           paymentMethod,
           promoCodes: appliedPromos.map((p) => p.code),
         }),
@@ -981,6 +1063,7 @@ export default function CheckoutPage() {
     tax,
     total,
     shippingCost,
+    deliveryFree,
     signedIn: Boolean(session),
     pointsBalance,
     redeemingReward,
@@ -1050,6 +1133,7 @@ export default function CheckoutPage() {
                 countries={countryOptions}
                 states={stateOptions}
                 cities={cityOptions}
+                ibadanLgas={ibadanLgas}
                 delivery={delivery}
                 deliveryReady={deliveryReady}
                 hasDestination={hasDestination}
@@ -1080,6 +1164,7 @@ export default function CheckoutPage() {
                 subtotal={subtotal}
                 total={total}
                 shippingCost={shippingCost}
+                deliveryFree={deliveryFree}
                 selectedOption={selectedOption}
                 deliveryZone={delivery.zone}
                 paying={paying}
@@ -1122,6 +1207,7 @@ function ShippingForm({
   countries,
   states,
   cities,
+  ibadanLgas,
   delivery,
   deliveryReady,
   hasDestination,
@@ -1138,6 +1224,7 @@ function ShippingForm({
   countries: GeoItem[];
   states: GeoItem[];
   cities: string[];
+  ibadanLgas: IbadanLga[];
   delivery: DeliveryState;
   deliveryReady: boolean;
   hasDestination: boolean;
@@ -1151,15 +1238,25 @@ function ShippingForm({
   const onCountrySelect = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const code = e.target.value;
     const name = countries.find((c) => c.code === code)?.name ?? "";
-    onChange({ ...data, country: name, countryCode: code, state: "", stateCode: "", city: "" });
+    onChange({ ...data, country: name, countryCode: code, state: "", stateCode: "", city: "", lga: "", area: "" });
   };
   const onStateSelect = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const code = e.target.value;
     const name = states.find((s) => s.code === code)?.name ?? "";
-    onChange({ ...data, state: name, stateCode: code, city: "" });
+    onChange({ ...data, state: name, stateCode: code, city: "", lga: "", area: "" });
   };
   const onCitySelect = (e: React.ChangeEvent<HTMLSelectElement>) =>
     onChange({ ...data, city: e.target.value });
+
+  // Oyo State: LGA first, then area (Ibadan) or town (elsewhere in Oyo).
+  const isOyo = data.countryCode === "NG" && data.stateCode === "OY";
+  const ibadanLga = ibadanLgas.find((l) => l.lga === data.lga) ?? null;
+  const onLgaSelect = (e: React.ChangeEvent<HTMLSelectElement>) =>
+    onChange({ ...data, lga: e.target.value, area: "", city: "" });
+  const onAreaSelect = (e: React.ChangeEvent<HTMLSelectElement>) =>
+    onChange({ ...data, area: e.target.value, city: oyoCity(data.lga, e.target.value, "") });
+  const onOyoTownSelect = (e: React.ChangeEvent<HTMLSelectElement>) =>
+    onChange({ ...data, area: e.target.value, city: oyoCity(data.lga, "", e.target.value) });
 
   return (
     <form
@@ -1291,21 +1388,81 @@ function ShippingForm({
             ))}
           </Select>
         </Field>
-        <Field label="City / Town" required>
-          <Select
-            autoComplete="address-level2"
-            value={data.city}
-            onChange={onCitySelect}
-            disabled={cities.length === 0}
-          >
-            <option value="">Select your city</option>
-            {cities.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        {isOyo ? (
+          <>
+            <Field
+              label="Local government area"
+              required
+              hint="Ibadan LGAs get Ibadan delivery."
+            >
+              <Select
+                value={data.lga}
+                onChange={onLgaSelect}
+                disabled={ibadanLgas.length === 0 && cities.length === 0}
+              >
+                <option value="">Select your LGA</option>
+                {ibadanLgas.map((l) => (
+                  <option key={l.lga} value={l.lga}>
+                    {l.lga}
+                  </option>
+                ))}
+                <option value={ELSEWHERE_IN_OYO}>{ELSEWHERE_IN_OYO}</option>
+              </Select>
+            </Field>
+            {data.lga === ELSEWHERE_IN_OYO ? (
+              <Field label="City / Town" required>
+                <Select
+                  autoComplete="address-level2"
+                  value={data.area}
+                  onChange={onOyoTownSelect}
+                >
+                  <option value="">Select your town</option>
+                  {cities.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            ) : (
+              <Field
+                label="Area"
+                required
+                hint="Not listed? Choose “Other area in this LGA”."
+              >
+                <Select
+                  value={data.area}
+                  onChange={onAreaSelect}
+                  disabled={!ibadanLga}
+                >
+                  <option value="">Select your area</option>
+                  {(ibadanLga?.areas ?? []).map((a) => (
+                    <option key={a} value={a}>
+                      {a}
+                    </option>
+                  ))}
+                  <option value={OTHER_AREA}>{OTHER_AREA}</option>
+                </Select>
+              </Field>
+            )}
+          </>
+        ) : (
+          <Field label="City / Town" required>
+            <Select
+              autoComplete="address-level2"
+              value={data.city}
+              onChange={onCitySelect}
+              disabled={cities.length === 0}
+            >
+              <option value="">Select your city</option>
+              {cities.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
         <Field label="Postal code (optional)">
           <Input
             autoComplete="postal-code"
@@ -1506,6 +1663,7 @@ function ReviewStep({
   subtotal,
   total,
   shippingCost,
+  deliveryFree,
   selectedOption,
   deliveryZone,
   paying,
@@ -1524,6 +1682,7 @@ function ReviewStep({
   subtotal: number;
   total: number;
   shippingCost: number;
+  deliveryFree: boolean;
   selectedOption: DeliveryOption | null;
   deliveryZone: DeliveryZone | null;
   paying: boolean;
@@ -1572,22 +1731,16 @@ function ReviewStep({
             {shipping.state} {shipping.zip}
           </p>
           <p className="text-muted-foreground">{shipping.country}</p>
-          {selectedOption ? (
+          {selectedOption && deliveryZone !== "manual" ? (
             <NoteBox className="mt-4">
-              <span className="font-medium">
-                GIG Terminal Pickup — {selectedOption.serviceCentreName}
-              </span>
-              {selectedOption.address && (
+              <span className="font-medium">{selectedOption.title}</span> —{" "}
+              {deliveryFree ? "free delivery" : <Money amount={shippingCost} />}
+              {selectedOption.detail && (
                 <>
                   <br />
-                  {selectedOption.address}
+                  {selectedOption.detail}
                 </>
               )}
-            </NoteBox>
-          ) : deliveryZone === "ibadan_flat" ? (
-            <NoteBox className="mt-4">
-              <span className="font-medium">Home delivery within Ibadan</span> —
-              flat <Money amount={shippingCost} /> delivery fee.
             </NoteBox>
           ) : (
             <NoteBox className="mt-4">{MANUAL_ZONE_NOTE}</NoteBox>
@@ -1639,6 +1792,8 @@ function ReviewStep({
             value={
               shippingCost > 0 ? (
                 <Money amount={shippingCost} />
+              ) : deliveryFree ? (
+                "Free"
               ) : (
                 DELIVERY_LINE_LABEL
               )
@@ -1704,6 +1859,7 @@ function OrderSummary({
   tax,
   total,
   shippingCost,
+  deliveryFree,
   signedIn,
   pointsBalance,
   redeemingReward,
@@ -1728,6 +1884,7 @@ function OrderSummary({
   tax: number;
   total: number;
   shippingCost: number;
+  deliveryFree: boolean;
   signedIn: boolean;
   pointsBalance: number;
   redeemingReward: string | null;
@@ -2027,6 +2184,8 @@ function OrderSummary({
             value={
               shippingCost > 0 ? (
                 <MoneyTicker amount={shippingCost} />
+              ) : deliveryFree ? (
+                "Free"
               ) : (
                 DELIVERY_LINE_LABEL
               )

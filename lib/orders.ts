@@ -13,12 +13,28 @@ export type OrderItem = {
 
 /** Delivery selection snapshot stored on the order (inside shipping_address JSON). */
 export type DeliveryInfo = {
-  provider: "manual" | "gig" | "flat"
-  zone: "gig" | "ibadan_flat" | "oyo_manual" | "manual"
+  /** "rider" = the owner's own Ibadan rider. "flat" is legacy (orders before Dec 2026). */
+  provider: "manual" | "gig" | "rider" | "flat"
+  /** "ibadan_flat" and "oyo_manual" are legacy zones kept for older orders. */
+  zone: "ibadan" | "gig" | "manual" | "ibadan_flat" | "oyo_manual"
   /** Manual zones: admin still needs to quote/arrange the delivery. */
   needsQuote?: boolean
-  /** Flat zone (Ibadan): the flat fee charged. */
+  /** Fee charged at checkout (0 when free). */
   feeNgn?: number
+  /** Free delivery applied (sale rules). */
+  free?: boolean
+  /** Ibadan rider option: "ibadan:sale" | "ibadan:standard" | "ibadan:express". */
+  option?: string
+  label?: string
+  eta?: string
+  /** Ibadan address detail. areaListed=false means "Other area in this LGA". */
+  lga?: string
+  area?: string
+  areaListed?: boolean
+  /** GIG: the live rate could not be fetched, so the owner's fallback price was charged. */
+  fallback?: boolean
+  /** GIG: the live rate when delivery was free (for the owner's reference). */
+  gigRateNgn?: number
   optionId?: string
   stationId?: number
   serviceCentreId?: number

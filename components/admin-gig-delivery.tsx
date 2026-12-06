@@ -27,10 +27,16 @@ export function AdminGigDelivery({ order, onChanged }: { order: Order; onChanged
   // Nothing to show for legacy orders without a delivery snapshot.
   if (!delivery) return null
 
-  // Non-GIG zones: no GIG booking. Flat (Ibadan) is prepaid; manual zones need follow-up.
-  if (delivery.provider !== "gig") {
+  // Non-GIG zones: no GIG booking. Rider/flat (Ibadan) is prepaid; manual zones need follow-up.
+  // GIG fallback orders have no terminal yet: the owner books those in her GIG account.
+  if (delivery.provider !== "gig" || delivery.fallback) {
+    const fee = delivery.free ? "Free delivery (sale)" : `${formatCurrency(order.shippingCost)} paid at checkout`
     const label =
-      delivery.provider === "flat"
+      delivery.provider === "gig"
+        ? `GIG delivery — ${fee}. GIG’s live rate was unavailable at checkout, so the fallback price applied. Confirm the nearest GIG terminal with the customer, then create the waybill in your GIG account.`
+        : delivery.provider === "rider"
+          ? `${delivery.label ?? "Ibadan delivery"} by your rider — ${fee}.${delivery.eta ? ` Promised: ${delivery.eta.toLowerCase()}.` : ""} Area: ${[delivery.area, delivery.lga].filter(Boolean).join(", ")}${delivery.areaListed === false ? " (not on the area list; check the address line)" : ""}.`
+          : delivery.provider === "flat"
         ? `Ibadan flat delivery — ${formatCurrency(order.shippingCost)} paid at checkout. Fulfil via your Ibadan delivery process.`
         : delivery.zone === "oyo_manual"
           ? "Outside Ibadan (Oyo) — no fee charged yet. Follow up with the customer to arrange delivery and agree the fee."

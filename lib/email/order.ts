@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin"
 import { sendOrderConfirmation } from "@/lib/email/send"
 import { rowToOrder } from "@/lib/supabase/orders"
+import { DELIVERY_TIMES } from "@/lib/delivery/settings"
 
 /** Send confirmation only when payment was newly completed (not "Already paid"). */
 export async function sendOrderConfirmationIfNew(
@@ -34,8 +35,17 @@ export async function sendOrderConfirmationIfNew(
     // Delivery line depends on the zone; manual zones use the default "we'll be in touch" line.
     const d = order.shippingAddress.delivery
     let deliveryLine: string | undefined
-    if (d?.provider === "gig") {
-      deliveryLine = `Your parcel will be sent to the ${d.serviceCentreName ?? "GIG"} terminal for pickup. We’ll share your waybill once it’s booked.`
+    if (d?.provider === "gig" && d.fallback) {
+      deliveryLine = `Your order will be sent with GIG Logistics (${DELIVERY_TIMES.otherStates}). We’ll confirm your nearest GIG terminal and share your waybill once it’s booked.`
+    } else if (d?.provider === "gig") {
+      deliveryLine = `Your parcel will be sent to the ${d.serviceCentreName ?? "GIG"} terminal for pickup (${DELIVERY_TIMES.otherStates}). We’ll share your waybill once it’s booked.`
+    } else if (d?.provider === "rider") {
+      deliveryLine =
+        d.option === "ibadan:express"
+          ? `Express delivery within Ibadan: ${DELIVERY_TIMES.express.toLowerCase()}.`
+          : d.option === "ibadan:standard"
+            ? `Standard delivery within Ibadan: ${DELIVERY_TIMES.standard}.`
+            : "Your order will be delivered within Ibadan. We’ll share the dispatch details with you."
     } else if (d?.provider === "flat") {
       deliveryLine = "Your order will be delivered within Ibadan."
     }

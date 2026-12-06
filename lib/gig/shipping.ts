@@ -1,9 +1,9 @@
 /**
  * Delivery orchestration: zones, origin config, and GIG terminal-pickup options.
  *
- * Two zones:
- *   - Oyo (StateId 30): handled manually ("arranged after order") — no GIG call.
- *   - Everywhere else: GIG terminal pickup, priced live via /price/v3.
+ * Which addresses use GIG is decided in lib/delivery/rules.ts (everything in Nigeria
+ * outside the owner's Ibadan LGA list, including the rest of Oyo State). This module
+ * only prices GIG terminal pickup, live via /price/v3.
  */
 
 import { priceShipment } from "./pricing"
@@ -27,12 +27,6 @@ export const gigConfig = {
   defaultItemWeightKg: () => num(process.env.GIG_DEFAULT_ITEM_WEIGHT_KG, 0.5),
   minWeightKg: () => num(process.env.GIG_MIN_WEIGHT_KG, 0.5),
   maxStationsPerState: () => num(process.env.GIG_MAX_STATIONS_PER_STATE, 6),
-}
-
-export type DeliveryZone = "oyo" | "gig"
-
-export function resolveZone(stateId: number): DeliveryZone {
-  return stateId === gigConfig.oyoStateId() ? "oyo" : "gig"
 }
 
 export type CartSummary = {
@@ -74,14 +68,12 @@ export function parseGigOptionId(id: string): { stationId: number; serviceCentre
 /**
  * List GIG terminal-pickup options for a destination state: one representative
  * terminal (primary service centre) per giggo-active station, priced live.
- * Returns [] for Oyo or states with no GIG coverage.
+ * Returns [] for states with no GIG coverage.
  */
 export async function getGigTerminalOptions(
   stateId: number,
   cart: CartSummary,
 ): Promise<GigDeliveryOption[]> {
-  if (resolveZone(stateId) === "oyo") return []
-
   const stations = (await getStationsByState(stateId)).slice(0, gigConfig.maxStationsPerState())
   const weightKg = cartWeightKg(cart)
 
