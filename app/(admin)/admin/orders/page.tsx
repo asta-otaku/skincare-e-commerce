@@ -19,7 +19,7 @@ import { getAdminOrdersPage } from "@/lib/supabase/orders"
 import { useAdminAuth } from "@/components/admin-auth-provider"
 import { SUB_ADMIN_ORDERS_NOTE, SUB_ADMIN_ORDER_WINDOW_DAYS, subAdminWindowStart } from "@/lib/order-window"
 import { OrderItemThumb } from "@/components/order-item-thumb"
-import { allowedStatusTargets, requestStatusChange } from "@/components/admin-order-status"
+import { allowedStatusTargets, requestBulkStatusChange, requestStatusChange } from "@/components/admin-order-status"
 import {
   AdminPagination,
   ADMIN_PAGE_SIZE,
@@ -75,6 +75,8 @@ export default function AdminOrdersPage() {
   const [statusNotice, setStatusNotice] = useState<{ kind: "error" | "ok"; message: string } | null>(null)
   const [updating, setUpdating] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
+  const [selected, setSelected] = useState<Set<string>>(() => new Set())
+  const [bulkBusy, setBulkBusy] = useState(false)
   // Sub admins see only the last week of orders (RLS enforces it too): no month range, no export.
   const { session } = useAdminAuth()
   const limited = session?.role === "sub_admin"
@@ -115,6 +117,42 @@ export default function AdminOrdersPage() {
   }, [searchDebounced, statusFilter, sortKey, months, page, reloadTick, limited])
 
   const load = useCallback(() => setReloadTick(t => t + 1), [])
+
+  // Bulk "mark as shipped": on the Processing tab, for paid orders on this page.
+  const shippable = statusFilter === "processing" ? orders.filter(o => o.status === "processing" && o.paymentStatus === "paid") : []
+  const selectedRefs = shippable.filter(o => selected.has(o.reference)).map(o => o.reference)
+  const allSelected = shippable.length > 0 && selectedRefs.length === shippable.length
+  const toggleSelected = (ref: string) =>
+    setSelected(prev => {
+      const next = new Set(prev)
+      if (next.has(ref)) next.delete(ref)
+      else next.add(ref)
+      return next
+    })
+  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(shippable.map(o => o.reference)))
+
+  async function markSelectedShipped() {
+    const refs = selectedRefs
+    if (refs.length === 0) return
+    const n = refs.length
+    if (!window.confirm(`Mark ${n} order${n === 1 ? "" : "s"} as shipped? Each customer gets an “on its way” email (with the waybill if one is saved).`)) return
+    setBulkBusy(true)
+    setStatusNotice(null)
+    const results = await requestBulkStatusChange(refs, "shipped")
+    setBulkBusy(false)
+    setSelected(new Set())
+    const done = results.filter(r => r.ok).length
+    const failed = results.filter(r => !r.ok)
+    setStatusNotice(
+      failed.length === 0
+        ? { kind: "ok", message: `${done} order${done === 1 ? "" : "s"} marked shipped.` }
+        : {
+            kind: "error",
+            message: `${done} marked shipped. Not changed: ${failed.map(f => `${f.reference} (${f.message ?? "failed"})`).join("; ")}.`,
+          },
+    )
+    load()
+  }
   useAdminScrollRestore(!loading)
 
   /** No optimistic change: the server enforces the transition table and may refuse. */
@@ -310,6 +348,24 @@ export default function AdminOrdersPage() {
           ))}
         </div>
 
+        {shippable.length > 0 && (
+          <div className="flex flex-wrap items-center gap-3 border border-border bg-secondary/60 px-4 py-3" data-testid="bulk-ship-bar">
+            <label className="flex items-center gap-2 text-xs font-light">
+              <input type="checkbox" checked={allSelected} onChange={toggleAll} className="size-4 accent-foreground" />
+              Select all on this page
+            </label>
+            <span className="text-xs font-light text-muted-foreground" aria-live="polite">{selectedRefs.length} selected</span>
+            <button
+              type="button"
+              onClick={markSelectedShipped}
+              disabled={bulkBusy || selectedRefs.length === 0}
+              className="ml-auto border border-foreground bg-foreground px-4 py-2 text-xs font-medium uppercase tracking-[0.15em] text-background disabled:opacity-40"
+            >
+              {bulkBusy ? "Updating…" : selectedRefs.length ? `Mark ${selectedRefs.length} as shipped` : "Mark as shipped"}
+            </button>
+          </div>
+        )}
+
         {/* Orders table */}
         {loading && orders.length === 0 ? (
           <div className="admin-table-panel border border-border divide-y divide-border">
@@ -329,6 +385,7 @@ export default function AdminOrdersPage() {
               <table className="admin-data-table w-full">
                 <thead>
                   <tr className="border-b border-border bg-secondary">
+                    {shippable.length > 0 && <th className="w-10 px-3 py-3"><span className="sr-only">Select</span></th>}
                     {["Order", "Customer", "Items", "Total", "Payment", "Status", "Date", ""].map(h => (
                       <th key={h} className="px-5 py-3 text-left text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground last:text-right">
                         {h}
@@ -338,10 +395,19 @@ export default function AdminOrdersPage() {
                 </thead>
                 <tbody className="divide-y divide-border">
                   {orders.map(order => (
-                    <OrderRow key={order.id} order={order} onStatusChange={updateStatus} busy={updating === order.id} />
+                    <OrderRow
+                      key={order.id}
+                      order={order}
+                      onStatusChange={updateStatus}
+                      busy={updating === order.id}
+                      selectable={shippable.length > 0}
+                      canSelect={shippable.includes(order)}
+                      selected={selected.has(order.reference)}
+                      onToggle={() => toggleSelected(order.reference)}
+                    />
                   ))}
                   <tr className="admin-table-fill" aria-hidden="true">
-                    <td colSpan={8} />
+                    <td colSpan={shippable.length > 0 ? 9 : 8} />
                   </tr>
                 </tbody>
               </table>
@@ -349,7 +415,13 @@ export default function AdminOrdersPage() {
 
             <div className="divide-y divide-border lg:hidden">
               {orders.map(order => (
-                <MobileOrderCard key={order.id} order={order} />
+                <MobileOrderCard
+                  key={order.id}
+                  order={order}
+                  selectable={shippable.includes(order)}
+                  selected={selected.has(order.reference)}
+                  onToggle={() => toggleSelected(order.reference)}
+                />
               ))}
             </div>
           </div>
@@ -367,7 +439,15 @@ export default function AdminOrdersPage() {
 }
 
 /* ─── Desktop Row ──────────────────────────────────────────── */
-function OrderRow({ order, onStatusChange, busy }: { order: Order; onStatusChange: (id: string, s: OrderStatus) => void; busy?: boolean }) {
+function OrderRow({ order, onStatusChange, busy, selectable, canSelect, selected, onToggle }: {
+  order: Order
+  onStatusChange: (id: string, s: OrderStatus) => void
+  busy?: boolean
+  selectable?: boolean
+  canSelect?: boolean
+  selected?: boolean
+  onToggle?: () => void
+}) {
   const [open, setOpen] = useState(false)
   const meta = ORDER_STATUS_META[order.status]
   const pmeta = PAYMENT_STATUS_META[order.paymentStatus]
@@ -375,6 +455,19 @@ function OrderRow({ order, onStatusChange, busy }: { order: Order; onStatusChang
 
   return (
     <tr className="hover:bg-secondary transition-colors group">
+      {selectable && (
+        <td className="w-10 px-3 py-4">
+          {canSelect && (
+            <input
+              type="checkbox"
+              checked={Boolean(selected)}
+              onChange={onToggle}
+              aria-label={`Select order ${order.id}`}
+              className="size-4 accent-foreground"
+            />
+          )}
+        </td>
+      )}
       <td className="px-5 py-4">
         <Link href={`/admin/orders/${order.id}`} className="font-mono text-xs font-medium text-foreground hover:text-gold transition-colors">
           {order.id}
@@ -472,10 +565,15 @@ function OrderRow({ order, onStatusChange, busy }: { order: Order; onStatusChang
 }
 
 /* ─── Mobile card ──────────────────────────────────────────── */
-function MobileOrderCard({ order }: { order: Order }) {
+function MobileOrderCard({ order, selectable, selected, onToggle }: {
+  order: Order
+  selectable?: boolean
+  selected?: boolean
+  onToggle?: () => void
+}) {
   const meta = ORDER_STATUS_META[order.status]
-  return (
-    <Link href={`/admin/orders/${order.id}`} className="flex items-center gap-3 p-4 hover:bg-secondary transition-colors">
+  const card = (
+    <Link href={`/admin/orders/${order.id}`} className="flex flex-1 min-w-0 items-center gap-3 p-4 hover:bg-secondary transition-colors">
       <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium">
         {order.customer.initials}
       </div>
@@ -496,6 +594,21 @@ function MobileOrderCard({ order }: { order: Order }) {
         </p>
       </div>
     </Link>
+  )
+  if (!selectable) return card
+  return (
+    <div className="flex items-center">
+      <label className="flex self-stretch items-center pl-4">
+        <input
+          type="checkbox"
+          checked={Boolean(selected)}
+          onChange={onToggle}
+          aria-label={`Select order ${order.id}`}
+          className="size-4 accent-foreground"
+        />
+      </label>
+      {card}
+    </div>
   )
 }
 

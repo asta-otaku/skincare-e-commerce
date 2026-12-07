@@ -76,6 +76,11 @@ export function AdminGigDelivery({ order, onChanged }: { order: Order; onChanged
         ? "This order qualifies for free delivery under the sale: don’t charge the customer for delivery."
         : null
     const followUp = manual && order.customer.email ? followUpMailto(order) : null
+    // Orders the owner books in her own GIG account: she records the waybill here so the
+    // shipped email includes it.
+    const takesWaybill =
+      order.paymentStatus === "paid" &&
+      (manual || (delivery.provider === "gig" && (delivery.mode === "home" || delivery.fallback === true)))
     return (
       <div className="border border-border p-5 space-y-2">
         <h2 className="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.15em]">
@@ -91,6 +96,7 @@ export function AdminGigDelivery({ order, onChanged }: { order: Order; onChanged
             <Mail className="size-3.5" /> Email customer about delivery
           </a>
         )}
+        {takesWaybill && <ManualWaybill order={order} onChanged={onChanged} />}
       </div>
     )
   }
@@ -298,5 +304,73 @@ export function AdminGigDelivery({ order, onChanged }: { order: Order; onChanged
         </div>
       )}
     </div>
+  )
+}
+
+/**
+ * Waybill for a parcel booked in the owner's own GIG account. Saved on the order; the
+ * "Shipped" email includes it, so save it before marking the order shipped.
+ */
+function ManualWaybill({ order, onChanged }: { order: Order; onChanged: () => void }) {
+  const saved = order.shippingAddress.delivery?.waybill ?? ""
+  const [value, setValue] = useState(saved)
+  const [saving, setSaving] = useState(false)
+  const [notice, setNotice] = useState<{ kind: "error" | "ok"; message: string } | null>(null)
+  const dirty = value.trim().toUpperCase() !== saved
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault()
+    setSaving(true)
+    setNotice(null)
+    try {
+      const res = await fetch("/api/admin/orders/waybill", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reference: order.reference, waybill: value }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(typeof data.error === "string" ? data.error : "Could not save the waybill.")
+      setNotice({ kind: "ok", message: data.waybill ? `Waybill ${data.waybill} saved.` : "Waybill removed." })
+      onChanged()
+    } catch (err) {
+      setNotice({ kind: "error", message: err instanceof Error ? err.message : "Could not save the waybill." })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form onSubmit={save} className="space-y-2 border-t border-border pt-3" data-testid="manual-waybill">
+      <label htmlFor={`waybill-${order.reference}`} className="block text-[10px] font-medium uppercase tracking-[0.15em]">
+        GIG waybill
+      </label>
+      <p className="text-xs font-light text-muted-foreground">
+        If you book this parcel with GIG yourself, save the waybill here before marking the order shipped: the
+        customer’s “on its way” email includes it.
+      </p>
+      <div className="flex gap-2">
+        <input
+          id={`waybill-${order.reference}`}
+          value={value}
+          onChange={e => setValue(e.target.value)}
+          maxLength={40}
+          autoComplete="off"
+          spellCheck={false}
+          className="min-w-0 flex-1 border border-border bg-background px-3 py-2 font-mono text-sm uppercase outline-none focus:border-foreground"
+        />
+        <button
+          type="submit"
+          disabled={saving || !dirty}
+          className="border border-foreground bg-foreground px-4 py-2 text-xs font-medium uppercase tracking-[0.15em] text-background disabled:opacity-40"
+        >
+          {saving ? "Saving…" : saved && !value.trim() ? "Remove" : "Save"}
+        </button>
+      </div>
+      {notice && (
+        <p role={notice.kind === "error" ? "alert" : "status"} className={notice.kind === "error" ? "text-xs text-destructive" : "text-xs text-success"}>
+          {notice.message}
+        </p>
+      )}
+    </form>
   )
 }

@@ -126,6 +126,50 @@ test.describe("admin (mock mode)", () => {
     await expect(page.getByTestId("order-not-available")).toHaveCount(0)
   })
 
+  test("Processing tab: select paid orders and mark them shipped in one go", async ({ page }) => {
+    await signInAs(page, "admin")
+    // Mock mode has no server session, so the status route is stubbed; this checks the UI contract.
+    let posted: { references?: string[]; status?: string } | null = null
+    await page.route("**/api/admin/orders/status", async route => {
+      posted = route.request().postDataJSON()
+      const refs = posted?.references ?? []
+      await route.fulfill({
+        json: { ok: true, results: refs.map((reference, i) => (i === 0 ? { reference, ok: true } : { reference, ok: false, message: "Order not found." })) },
+      })
+    })
+    await page.goto("/admin/orders?status=processing&months=3")
+    await expect(page.getByRole("heading", { level: 1, name: "Orders" })).toBeVisible({ timeout: 60_000 })
+    const bar = page.getByTestId("bulk-ship-bar")
+    await expect(bar).toBeVisible()
+    await expect(bar.getByRole("button", { name: "Mark as shipped" })).toBeDisabled()
+    await bar.getByLabel("Select all on this page").check()
+    const button = bar.getByRole("button", { name: /^Mark \d+ as shipped$/ })
+    await expect(button).toBeEnabled()
+    page.once("dialog", d => d.accept())
+    await button.click()
+    await expect(page.getByRole("alert").filter({ hasText: "marked shipped" })).toContainText(/1 marked shipped\. Not changed: .*Order not found\./)
+    expect(posted!.status).toBe("shipped")
+    expect(posted!.references!.length).toBeGreaterThan(1)
+  })
+
+  test("Dispatch sheet downloads the processing orders as CSV", async ({ page }) => {
+    await signInAs(page, "admin")
+    let requested = ""
+    await page.route("**/api/admin/orders/dispatch**", async route => {
+      requested = route.request().url()
+      await route.fulfill({
+        body: "\uFEFFGroup,Reference\r\n",
+        headers: { "content-type": "text/csv", "content-disposition": 'attachment; filename="dispatch-processing-2026-12-07.csv"' },
+      })
+    })
+    await page.goto("/admin/orders")
+    await expect(page.getByRole("heading", { level: 1, name: "Orders" })).toBeVisible({ timeout: 60_000 })
+    const download = page.waitForEvent("download")
+    await page.getByTestId("dispatch-sheet").click()
+    expect((await download).suggestedFilename()).toBe("dispatch-processing-2026-12-07.csv")
+    expect(requested).toContain("status=processing")
+  })
+
   test("journal editor Back returns to the filtered journal list", async ({ page }) => {
     await signInAs(page, "admin")
     await page.goto("/admin/journals?status=published&q=a")

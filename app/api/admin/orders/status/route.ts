@@ -1,161 +1,49 @@
 import { NextResponse } from "next/server"
-import { createAdminClient } from "@/lib/supabase/admin"
-import { createAdminServerClient } from "@/lib/supabase/server"
-import { sendOrderFulfilled, sendOrderShipped } from "@/lib/email/send"
-import { rowToOrder } from "@/lib/supabase/orders"
+import { requireStoreRole } from "@/lib/admin-request"
+import { ALL_STATUSES, changeOrderStatus } from "@/lib/order-status-change"
 import type { OrderStatus } from "@/lib/orders"
-import { SUB_ADMIN_ORDER_WINDOW_DAYS, isWithinSubAdminWindow } from "@/lib/order-window"
-import {
-  errorResponse,
-  forbiddenOrigin,
-  isSameOriginRequest,
-  jsonError,
-  readJsonObject,
-  stringField,
-} from "@/lib/api-guard"
+import { errorResponse, jsonError, readJsonObject, stringField } from "@/lib/api-guard"
 
-const ALL_STATUSES: OrderStatus[] = [
-  "pending",
-  "processing",
-  "shipped",
-  "fulfilled",
-  "cancelled",
-  "refunded",
-]
+/** A bulk request can take ~30s (one email at a time). */
+export const maxDuration = 60
+
+/** Bulk updates are processed one by one; keep each request well inside the function time limit. */
+const BULK_MAX = 25
+/** Resend allows about 2 emails a second; space out bulk shipped/fulfilled emails. */
+const EMAIL_GAP_MS = 600
 
 /**
- * Allowed status moves. Owners can widen this table.
- * `needsPaid` targets also require orders.payment_status = 'paid'.
+ * POST { reference, status }            one order (unchanged response shape)
+ * POST { references: string[], status } bulk, up to BULK_MAX; per-order results
+ * Admins and sub admins (sub admins only within their order window).
  */
-const TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
-  pending: ["processing", "cancelled"],
-  processing: ["shipped", "cancelled", "refunded"],
-  shipped: ["fulfilled", "processing", "refunded"],
-  fulfilled: ["shipped", "refunded"],
-  cancelled: ["pending", "refunded"],
-  refunded: [],
-}
-const NEEDS_PAID: OrderStatus[] = ["processing", "shipped", "fulfilled", "refunded"]
-
-/**
- * The caller's store role: "admin", "sub_admin" (both not suspended, the same rule as RLS
- * is_admin() / is_store_manager()), or null. Read from the profile row with the service role,
- * so it does not depend on which migrations are applied.
- */
-async function storeRole(
-  userClient: NonNullable<Awaited<ReturnType<typeof createAdminServerClient>>>,
-  userId: string,
-): Promise<"admin" | "sub_admin" | null> {
-  const db = createAdminClient() ?? userClient
-  const { data: profile } = await db
-    .from("profiles")
-    .select("role, is_suspended")
-    .eq("id", userId)
-    .maybeSingle()
-  if (!profile || profile.is_suspended) return null
-  return profile.role === "admin" || profile.role === "sub_admin" ? profile.role : null
-}
-
 export async function POST(request: Request) {
   try {
-    if (!isSameOriginRequest(request)) return forbiddenOrigin()
+    const auth = await requireStoreRole(request)
+    if (auth instanceof Response) return auth
 
-    const adminAuth = await createAdminServerClient()
-    if (!adminAuth) {
-      return jsonError("Auth not configured.", 503)
-    }
-
-    const {
-      data: { user },
-    } = await adminAuth.auth.getUser()
-    if (!user) {
-      return jsonError("Unauthorized.", 401)
-    }
-    const role = await storeRole(adminAuth, user.id)
-    if (!role) {
-      return jsonError("Forbidden.", 403)
-    }
-
-    const body = await readJsonObject(request, 2_000)
-    const reference = stringField(body, "reference", 80, "Reference")
+    const body = await readJsonObject(request, 8_000)
     const status = body.status as OrderStatus
+    if (!ALL_STATUSES.includes(status)) return jsonError("Invalid status.", 400)
 
-    if (!reference || !ALL_STATUSES.includes(status)) {
-      return jsonError("Invalid reference or status.", 400)
-    }
-
-    const db = createAdminClient() ?? adminAuth
-
-    const { data: current, error: readError } = await db
-      .from("orders")
-      .select("status, payment_status, created_at")
-      .eq("reference", reference)
-      .maybeSingle()
-    if (readError) {
-      console.error("[admin/orders/status] read:", readError.message)
-      return jsonError("Could not load the order.", 500)
-    }
-    if (!current) return jsonError("Order not found.", 404)
-    // Sub admins may act only on orders inside their window (the same rule RLS applies to reads;
-    // this route uses the service role, so it checks here).
-    if (role === "sub_admin" && !isWithinSubAdminWindow(current.created_at)) {
-      return jsonError(`Sub admins can only update orders from the last ${SUB_ADMIN_ORDER_WINDOW_DAYS} days.`, 403)
-    }
-
-    const from = current.status as OrderStatus
-    if (from === status) return NextResponse.json({ ok: true, unchanged: true })
-
-    if (!(TRANSITIONS[from] ?? []).includes(status)) {
-      return jsonError(`An order cannot move from ${from} to ${status}.`, 409)
-    }
-    if (NEEDS_PAID.includes(status) && current.payment_status !== "paid") {
-      return jsonError(`Only paid orders can be marked ${status}.`, 409)
-    }
-
-    // Compare-and-set on the old status so two admins cannot race each other.
-    const { data: updated, error } = await db
-      .from("orders")
-      .update({ status, updated_at: new Date().toISOString() })
-      .eq("reference", reference)
-      .eq("status", from)
-      .select("*")
-      .maybeSingle()
-
-    if (error) {
-      console.error("[admin/orders/status] update:", error.message)
-      return jsonError("Update failed.", 500)
-    }
-    if (!updated) {
-      return jsonError("The order changed while you were editing it. Reload and try again.", 409)
-    }
-
-    if (status === "shipped" || status === "fulfilled") {
-      const order = rowToOrder(updated)
-      const to = order.customer.email
-      if (to) {
-        const items = order.items.map(i => ({
-          name: i.name,
-          quantity: i.quantity,
-          price: i.price,
-          image: i.image,
-        }))
-        if (status === "shipped") {
-          const d = order.shippingAddress.delivery
-          await sendOrderShipped({
-            to,
-            name: order.customer.name,
-            reference,
-            items,
-            waybill: d?.waybill,
-            pickupTerminal: d?.provider === "gig" ? d.serviceCentreName : undefined,
-          })
-        } else {
-          await sendOrderFulfilled({ to, name: order.customer.name, reference, items })
-        }
+    if (Array.isArray(body.references)) {
+      const references = [...new Set(body.references.filter((r): r is string => typeof r === "string" && r.length > 0 && r.length <= 80))]
+      if (references.length === 0) return jsonError("No orders selected.", 400)
+      if (references.length > BULK_MAX) return jsonError(`Select at most ${BULK_MAX} orders at a time.`, 400)
+      const results: { reference: string; ok: boolean; message?: string }[] = []
+      for (const reference of references) {
+        const r = await changeOrderStatus(auth.db, auth.role, reference, status)
+        results.push(r.ok ? { reference, ok: true } : { reference, ok: false, message: r.message })
+        if (r.ok && r.emailed) await new Promise(res => setTimeout(res, EMAIL_GAP_MS))
       }
+      return NextResponse.json({ ok: true, results })
     }
 
-    return NextResponse.json({ ok: true })
+    const reference = stringField(body, "reference", 80, "Reference")
+    if (!reference) return jsonError("Invalid reference or status.", 400)
+    const r = await changeOrderStatus(auth.db, auth.role, reference, status)
+    if (!r.ok) return jsonError(r.message, r.status)
+    return NextResponse.json(r.unchanged ? { ok: true, unchanged: true } : { ok: true })
   } catch (err) {
     return errorResponse("admin/orders/status", err, "Update failed.")
   }

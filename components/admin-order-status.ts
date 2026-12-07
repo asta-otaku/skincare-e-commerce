@@ -41,3 +41,30 @@ export async function requestStatusChange(reference: string, status: OrderStatus
     return { ok: false, message: "Network error: the status was not changed." }
   }
 }
+
+export type BulkStatusResult = { reference: string; ok: boolean; message?: string }
+
+/** Moves several orders, 25 per request (the route's limit); one result per order. */
+export async function requestBulkStatusChange(references: string[], status: OrderStatus): Promise<BulkStatusResult[]> {
+  const results: BulkStatusResult[] = []
+  for (let i = 0; i < references.length; i += 25) {
+    const chunk = references.slice(i, i + 25)
+    try {
+      const res = await fetch("/api/admin/orders/status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ references: chunk, status }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (res.ok && Array.isArray(data.results)) {
+        results.push(...(data.results as BulkStatusResult[]))
+      } else {
+        const message = typeof data.error === "string" ? data.error : `Status update failed (${res.status}).`
+        results.push(...chunk.map(reference => ({ reference, ok: false, message })))
+      }
+    } catch {
+      results.push(...chunk.map(reference => ({ reference, ok: false, message: "Network error: not changed." })))
+    }
+  }
+  return results
+}
