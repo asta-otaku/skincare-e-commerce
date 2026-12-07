@@ -1,6 +1,8 @@
 import { emailFrom, emailTo, getResend, NEWSLETTER_PROMO_CODE } from "./client"
 import {
   contactNotifyHtml,
+  deliveryFeePaidNotifyHtml,
+  deliveryFeeRequestHtml,
   newsletterWelcomeHtml,
   orderConfirmationHtml,
   orderFulfilledHtml,
@@ -150,5 +152,28 @@ export async function sendWholesaleNotify(opts: {
     subject: `Wholesale: ${opts.business}`,
     html: wholesaleNotifyHtml(opts),
     replyTo: opts.email,
+  })
+}
+
+export async function sendDeliveryFeeRequest(opts: {
+  to: string
+  name: string
+  reference: string
+  amountNgn: number
+  note?: string
+  payUrl: string
+}) {
+  return send({
+    to: opts.to,
+    subject: `Delivery fee for your order — ${opts.reference}`,
+    html: deliveryFeeRequestHtml(opts),
+  })
+}
+
+export async function sendDeliveryFeePaidNotify(opts: { reference: string; amountNgn: number; paymentReference: string }) {
+  return send({
+    to: emailTo(),
+    subject: `Delivery fee paid — ${opts.reference}`,
+    html: deliveryFeePaidNotifyHtml(opts),
   })
 }

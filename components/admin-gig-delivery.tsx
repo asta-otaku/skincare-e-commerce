@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { Truck, PackageCheck, Copy, Check, RefreshCw, X, Mail } from "lucide-react"
 import type { Order } from "@/lib/orders"
+import { useAdminAuth } from "@/components/admin-auth-provider"
 
 function formatCurrency(n: number) {
   return new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", minimumFractionDigits: 0 }).format(n)
@@ -24,7 +25,7 @@ function followUpMailto(order: Order): string {
     "",
     d?.free
       ? `We're arranging delivery to ${address}. Delivery is free with our sale. We'll confirm when your order is on its way.`
-      : `We're arranging delivery to ${address}. The delivery fee is ₦____ and it should arrive in about ____ working days. Please reply to confirm, and we'll share how to pay the fee.`,
+      : `We're arranging delivery to ${address}. The delivery fee is ₦____ and it should arrive in about ____ working days. Please reply to confirm, and we'll send you a secure link to pay the fee.`,
     "",
     "Kind regards,",
     "HAYDA SKINCo.",
@@ -95,6 +96,9 @@ export function AdminGigDelivery({ order, onChanged }: { order: Order; onChanged
           >
             <Mail className="size-3.5" /> Email customer about delivery
           </a>
+        )}
+        {manual && !delivery.free && order.paymentStatus === "paid" && (
+          <DeliveryFeeLink order={order} onChanged={onChanged} />
         )}
         {takesWaybill && <ManualWaybill order={order} onChanged={onChanged} />}
       </div>
@@ -366,6 +370,139 @@ function ManualWaybill({ order, onChanged }: { order: Order; onChanged: () => vo
           {saving ? "Saving…" : saved && !value.trim() ? "Remove" : "Save"}
         </button>
       </div>
+      {notice && (
+        <p role={notice.kind === "error" ? "alert" : "status"} className={notice.kind === "error" ? "text-xs text-destructive" : "text-xs text-success"}>
+          {notice.message}
+        </p>
+      )}
+    </form>
+  )
+}
+
+/**
+ * Arranged-after-order delivery: the owner sets the fee and the customer gets an email with a
+ * Paystack link (lib/delivery-fee.ts). Store owner only (the route refuses sub admins).
+ */
+function DeliveryFeeLink({ order, onChanged }: { order: Order; onChanged: () => void }) {
+  const fr = order.shippingAddress.delivery?.feeRequest
+  const [amount, setAmount] = useState(fr ? String(fr.amountNgn) : "")
+  const [note, setNote] = useState(fr?.note ?? "")
+  const [sending, setSending] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [notice, setNotice] = useState<{ kind: "error" | "ok"; message: string } | null>(null)
+  const closed = order.status === "cancelled" || order.status === "refunded"
+  const linkPath = fr ? `/pay/delivery/${encodeURIComponent(order.reference)}?t=${encodeURIComponent(fr.token)}` : ""
+  const { session } = useAdminAuth()
+
+  if (fr?.status === "paid") {
+    return (
+      <p className="border-t border-border pt-3 text-sm font-medium text-success" data-testid="delivery-fee-paid">
+        Delivery fee {formatCurrency(fr.amountNgn)} paid{fr.paidAt ? ` on ${new Date(fr.paidAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : ""}
+        {fr.paidReference ? <span className="block font-mono text-[11px] font-light text-muted-foreground">Paystack {fr.paidReference}</span> : null}
+      </p>
+    )
+  }
+
+  // Only the store owner can set a fee (the route refuses sub admins).
+  if (session?.role === "sub_admin") {
+    return fr ? (
+      <p className="border-t border-border pt-3 text-xs font-light text-muted-foreground">
+        Delivery fee link: {formatCurrency(fr.amountNgn)} requested, not paid yet.
+      </p>
+    ) : null
+  }
+
+  async function send(e: React.FormEvent) {
+    e.preventDefault()
+    const amountNgn = Math.round(Number(amount))
+    if (!window.confirm(`Email ${order.customer.email || "the customer"} a link to pay ${formatCurrency(amountNgn)} for delivery?`)) return
+    setSending(true)
+    setNotice(null)
+    try {
+      const res = await fetch("/api/admin/orders/delivery-fee", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reference: order.reference, amountNgn, note }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(typeof data.error === "string" ? data.error : "Could not send the link.")
+      setNotice({
+        kind: "ok",
+        message: data.emailed
+          ? "Payment link emailed to the customer."
+          : "Link saved, but the email wasn’t sent: copy the link and send it on WhatsApp.",
+      })
+      onChanged()
+    } catch (err) {
+      setNotice({ kind: "error", message: err instanceof Error ? err.message : "Could not send the link." })
+    } finally {
+      setSending(false)
+    }
+  }
+
+  return (
+    <form onSubmit={send} className="space-y-2 border-t border-border pt-3" data-testid="delivery-fee-link">
+      <p className="text-[10px] font-medium uppercase tracking-[0.15em]">Delivery fee link</p>
+      {fr ? (
+        <p className="text-xs font-light text-muted-foreground">
+          {formatCurrency(fr.amountNgn)} requested {new Date(fr.sentAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, not paid yet.
+          Change the amount and send again if needed; the link stays the same.
+        </p>
+      ) : (
+        <p className="text-xs font-light text-muted-foreground">
+          Once you’ve agreed the delivery, set the fee: the customer gets an email with a secure Paystack link.
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <label className="sr-only" htmlFor={`fee-${order.reference}`}>Delivery fee (₦)</label>
+        <input
+          id={`fee-${order.reference}`}
+          type="number"
+          inputMode="numeric"
+          min={100}
+          max={500000}
+          step={1}
+          required
+          placeholder="Fee in ₦"
+          value={amount}
+          onChange={e => setAmount(e.target.value)}
+          disabled={closed}
+          className="w-32 border border-border bg-background px-3 py-2 text-sm outline-none focus:border-foreground"
+        />
+        <label className="sr-only" htmlFor={`fee-note-${order.reference}`}>Note to the customer (optional)</label>
+        <input
+          id={`fee-note-${order.reference}`}
+          placeholder="Note (optional), e.g. arrives in 3 to 5 working days"
+          maxLength={300}
+          value={note}
+          onChange={e => setNote(e.target.value)}
+          disabled={closed}
+          className="min-w-0 flex-1 border border-border bg-background px-3 py-2 text-sm outline-none focus:border-foreground"
+        />
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="submit"
+          disabled={sending || closed || !amount}
+          className="border border-foreground bg-foreground px-4 py-2 text-xs font-medium uppercase tracking-[0.15em] text-background disabled:opacity-40"
+        >
+          {sending ? "Sending…" : fr ? "Update and resend" : "Send payment link"}
+        </button>
+        {linkPath && (
+          <button
+            type="button"
+            onClick={() => {
+              navigator.clipboard.writeText(`${window.location.origin}${linkPath}`)
+              setCopied(true)
+              setTimeout(() => setCopied(false), 1500)
+            }}
+            className="inline-flex items-center gap-2 border border-border px-4 py-2 text-xs font-medium uppercase tracking-[0.15em] hover:border-foreground"
+          >
+            {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />} {copied ? "Copied" : "Copy link"}
+          </button>
+        )}
+      </div>
+      {closed && <p className="text-xs text-muted-foreground">The order is {order.status}: no fee can be requested.</p>}
       {notice && (
         <p role={notice.kind === "error" ? "alert" : "status"} className={notice.kind === "error" ? "text-xs text-destructive" : "text-xs text-success"}>
           {notice.message}

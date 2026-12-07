@@ -599,3 +599,47 @@ export function wholesaleNotifyHtml(opts: {
     },
   )
 }
+
+/** Customer: the delivery fee for an order whose delivery was arranged after checkout. */
+export function deliveryFeeRequestHtml(opts: {
+  name: string
+  reference: string
+  amountNgn: number
+  note?: string
+  payUrl: string
+}): string {
+  return layout(
+    "Your delivery fee",
+    `${statusPill("Delivery")}
+     <h2 style="margin:16px 0 12px;font-size:24px;line-height:1.25;font-weight:500;color:${BRAND.ink};">
+       Hi ${escapeHtml(opts.name)}
+     </h2>
+     ${paragraph(
+       `We’ve arranged delivery for order <strong style="color:${BRAND.ink};">${escapeHtml(opts.reference)}</strong>.
+        The delivery fee is <strong style="color:${BRAND.ink};">${naira(opts.amountNgn)}</strong>.`,
+     )}
+     ${opts.note ? paragraph(escapeHtml(opts.note)) : ""}
+     ${paragraph("Pay securely with Paystack using the button below. We’ll send your order as soon as the fee is paid.")}
+     ${ctaButton(`Pay ${naira(opts.amountNgn)}`, opts.payUrl)}
+     ${paragraph(`If the button doesn’t work, copy this link into your browser: <span style="word-break:break-all;">${escapeHtml(opts.payUrl)}</span>`)}`,
+    { preheader: `Delivery fee for order ${opts.reference}: ${naira(opts.amountNgn)}` },
+  )
+}
+
+/** Store inbox: a customer paid a delivery fee link. */
+export function deliveryFeePaidNotifyHtml(opts: { reference: string; amountNgn: number; paymentReference: string }): string {
+  return layout(
+    "Delivery fee paid",
+    `${statusPill("Paid")}
+     <h2 style="margin:16px 0 12px;font-size:22px;line-height:1.25;font-weight:500;color:${BRAND.ink};">
+       Delivery fee paid
+     </h2>
+     ${paragraph(
+       `The customer for order <strong style="color:${BRAND.ink};">${escapeHtml(opts.reference)}</strong> paid the
+        <strong style="color:${BRAND.ink};">${naira(opts.amountNgn)}</strong> delivery fee
+        (Paystack reference ${escapeHtml(opts.paymentReference)}). The order is ready to send.`,
+     )}
+     ${ctaButton("Open the order", absUrl(`/admin/orders/${encodeURIComponent(opts.reference)}`))}`,
+    { preheader: `Order ${opts.reference}: delivery fee paid` },
+  )
+}

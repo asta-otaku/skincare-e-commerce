@@ -48,6 +48,13 @@ function deliveryOption(order: Order): string {
   return "Arrange after order"
 }
 
+/** Checkout fee; for arranged-after-order deliveries, the fee requested by link and whether it's paid. */
+function deliveryFee(order: Order): string {
+  const fr = order.shippingAddress.delivery?.feeRequest
+  if (!fr) return String(order.shippingCost ?? 0)
+  return `${fr.amountNgn} (${fr.status === "paid" ? "paid by link" : "link sent, not paid"})`
+}
+
 export const DISPATCH_COLUMNS = [
   "Group",
   "Reference",
@@ -89,7 +96,7 @@ function row(order: Order): string[] {
     a.state,
     deliveryOption(order),
     d?.serviceCentreName ? `${d.serviceCentreName}${d.address ? ` (${d.address})` : ""}` : "",
-    String(order.shippingCost ?? 0),
+    deliveryFee(order),
     d?.free ? "Yes" : "",
     order.items.map(i => `${i.name} x${i.quantity}`).join("; "),
     String(units),

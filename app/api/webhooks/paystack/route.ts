@@ -8,6 +8,8 @@ import {
 import { fulfillPaidOrder } from "@/lib/supabase/orders"
 import { sendOrderConfirmationIfNew } from "@/lib/email/order"
 import { revalidateStockForOrder } from "@/lib/stock-revalidate"
+import { confirmDeliveryFeePayment, isFeePaymentReference } from "@/lib/delivery-fee"
+import { sendDeliveryFeePaidNotify } from "@/lib/email/send"
 
 /** Paystack event bodies are small; refuse anything absurd before hashing it. */
 const MAX_WEBHOOK_BYTES = 256_000
@@ -40,6 +42,28 @@ export async function POST(request: Request) {
     if (!db) {
       console.error("[webhook] service role not configured")
       return NextResponse.json({ error: "Server misconfigured" }, { status: 500 })
+    }
+
+    // Delivery fee paid through a link after the order (lib/delivery-fee.ts), not an order payment.
+    if (isFeePaymentReference(reference)) {
+      try {
+        const result = await confirmDeliveryFeePayment(db, reference)
+        if (result.ok && !result.already) {
+          after(() =>
+            sendDeliveryFeePaidNotify({
+              reference: result.orderReference,
+              amountNgn: result.amountNgn,
+              paymentReference: reference,
+            }),
+          )
+        } else if (!result.ok) {
+          console.error(`[webhook] delivery fee ref=${reference}: ${result.reason}`)
+        }
+      } catch (err) {
+        console.error("[webhook] delivery fee verify:", err)
+        return NextResponse.json({ error: "Verify failed" }, { status: 500 })
+      }
+      return NextResponse.json({ received: true })
     }
 
     const { data: order, error: orderError } = await db

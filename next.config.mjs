@@ -32,7 +32,8 @@ function contentSecurityPolicy() {
     "frame-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",
-    "form-action 'self'",
+    // The delivery-fee pay form (app/(storefront)/pay/delivery) posts here, then redirects to Paystack.
+    "form-action 'self' https://checkout.paystack.com",
     "frame-ancestors 'none'",
     "upgrade-insecure-requests",
   ].join("; ")

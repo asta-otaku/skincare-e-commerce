@@ -45,6 +45,9 @@ Premium multi-brand skincare e-commerce for Nigeria — storefront, customer acc
 ### Admin
 - Products, brands, deals, journals, orders, users, promos
 - Role / suspension locks; admin register gated in production
+- Orders: **Dispatch sheet** (CSV of paid orders grouped for dispatch: Ibadan rider by LGA and area, GIG home, GIG terminal, GIG fallback, orders to arrange; store owner only) and **bulk "mark as shipped"** on the Processing tab (up to 25 per request; each customer gets the shipped email)
+- Order detail: save a **GIG waybill** booked directly in the GIG account (GIG home, GIG fallback and arranged-after-order orders) so the shipped email includes it
+- Order detail: **delivery fee link** for arranged-after-order deliveries (store owner only). The customer gets an email with `/pay/delivery/<reference>?t=<token>`, pays with Paystack (`DLV-<reference>-…` references), and the return page or the webhook marks `shipping_address.delivery.feeRequest` paid and emails the store inbox. The order's own total is unchanged.
 
 ---
 

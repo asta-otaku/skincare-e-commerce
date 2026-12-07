@@ -51,6 +51,22 @@ export type DeliveryInfo = {
   waybill?: string
   /** Set if cancelling a booked shipment produced a GIG return waybill. */
   returnWaybill?: string
+  /** Arranged-after-order: the delivery fee the owner asked for, paid through a link (lib/delivery-fee.ts). */
+  feeRequest?: DeliveryFeeRequest
+}
+
+export type DeliveryFeeRequest = {
+  amountNgn: number
+  /** Optional note shown to the customer (e.g. when it should arrive). */
+  note?: string
+  /** Secret in the customer's payment link. Never shown outside the admin and that link. */
+  token: string
+  status: "sent" | "paid"
+  sentAt: string
+  /** Paystack references started from the link (most recent last). */
+  attempts?: string[]
+  paidAt?: string
+  paidReference?: string
 }
 
 export type ShippingAddress = {
