@@ -97,7 +97,7 @@ test.describe("admin (mock mode)", () => {
       "Showing orders from the last 7 days. Older orders are available to full admins.",
     )
     await expect(page.getByRole("button", { name: /^Last (month|2 months|3 months)$/ })).toHaveCount(0)
-    await expect(page.getByRole("button", { name: /Export CSV/ })).toHaveCount(0)
+    await expect(page.getByRole("button", { name: /Dispatch sheet/ })).toHaveCount(0)
     await expect(page.getByText("ORD-8842").first()).toBeVisible()
     for (const old of ["ORD-8838", "ORD-8837", "ORD-8835"]) await expect(page.getByText(old)).toHaveCount(0)
   })

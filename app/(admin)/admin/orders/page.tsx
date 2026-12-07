@@ -74,6 +74,7 @@ export default function AdminOrdersPage() {
   const [reloadTick, setReloadTick] = useState(0)
   const [statusNotice, setStatusNotice] = useState<{ kind: "error" | "ok"; message: string } | null>(null)
   const [updating, setUpdating] = useState<string | null>(null)
+  const [exporting, setExporting] = useState(false)
   // Sub admins see only the last week of orders (RLS enforces it too): no month range, no export.
   const { session } = useAdminAuth()
   const limited = session?.role === "sub_admin"
@@ -130,6 +131,34 @@ export default function AdminOrdersPage() {
     load()
   }
 
+  /** Dispatch sheet CSV (lib/dispatch.ts): "All" exports the orders waiting to ship. */
+  async function downloadDispatchSheet() {
+    setExporting(true)
+    setStatusNotice(null)
+    try {
+      const status = statusFilter === "all" ? "processing" : statusFilter
+      const res = await fetch(`/api/admin/orders/dispatch?status=${status}&months=${months}`)
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null
+        throw new Error(body?.error ?? "Could not build the dispatch sheet.")
+      }
+      const blob = await res.blob()
+      const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "dispatch.csv"
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement("a")
+      a.href = url
+      a.download = name
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (err) {
+      setStatusNotice({ kind: "error", message: err instanceof Error ? err.message : "Could not build the dispatch sheet." })
+    } finally {
+      setExporting(false)
+    }
+  }
+
   const monthsLabel = limited
     ? `Last ${SUB_ADMIN_ORDER_WINDOW_DAYS} days`
     : (MONTH_RANGE_OPTIONS.find(o => o.value === months)?.label ?? "Last month")
@@ -174,8 +203,17 @@ export default function AdminOrdersPage() {
             <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
           </button>
           {!limited && (
-            <button className="hidden sm:flex items-center gap-2 border border-border px-4 py-2 text-xs font-light uppercase tracking-[0.15em] text-muted-foreground hover:border-foreground hover:text-foreground transition-colors">
-              <Download className="size-3.5" /> Export CSV
+            <button
+              type="button"
+              onClick={downloadDispatchSheet}
+              disabled={exporting}
+              data-testid="dispatch-sheet"
+              title={statusFilter === "all"
+                ? "Paid orders waiting to ship (Processing), grouped for dispatch"
+                : `Paid ${ORDER_STATUS_META[statusFilter].label} orders, grouped for dispatch`}
+              className="hidden sm:flex items-center gap-2 border border-border px-4 py-2 text-xs font-light uppercase tracking-[0.15em] text-muted-foreground hover:border-foreground hover:text-foreground transition-colors disabled:opacity-40"
+            >
+              <Download className="size-3.5" /> {exporting ? "Preparing…" : "Dispatch sheet"}
             </button>
           )}
         </div>
