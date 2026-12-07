@@ -62,10 +62,13 @@ export type FeeOrder = {
 }
 
 export async function loadFeeOrder(db: SupabaseClient, orderReference: string): Promise<FeeOrder | null> {
+  // The signal opts out of Next's fetch memoization: the pay page reads the order, records the
+  // payment, then reads it again in the same render, and must not get the first result back.
   const { data, error } = await db
     .from("orders")
     .select("reference, status, payment_status, guest_email, updated_at, shipping_address")
     .eq("reference", orderReference)
+    .abortSignal(new AbortController().signal)
     .maybeSingle()
   if (error) {
     console.error("[delivery-fee] load:", error.message)
