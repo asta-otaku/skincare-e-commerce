@@ -16,6 +16,7 @@ import {
   gigFallbackFee,
   ibadanOptions,
   isFreeDelivery,
+  isNigeria,
   manualQualifiesForFree,
   resolveZone,
   type DeliveryOption,
@@ -77,13 +78,18 @@ export async function POST(request: Request) {
 
     const db = createAdminClient()
     const originalTotal = db ? await originalItemsTotal(db, lines) : 0
+    const saleActive = isSaleActive(settings, now)
+    // During a sale: the items total (original prices) above which delivery is free here, so
+    // checkout can say so (client, Dec 2026). null when no sale or outside Nigeria.
+    const freeAboveFor = (z: "ibadan" | "gig" | "manual") =>
+      !saleActive ? null : z === "ibadan" ? settings.sale.ibadanFreeAboveNgn : isNigeria(country) ? settings.sale.otherFreeAboveNgn : null
     const manual = () =>
       NextResponse.json({
         zone: "manual",
         free: manualQualifiesForFree(country, originalTotal, settings, now),
+        freeAboveNgn: freeAboveFor("manual"),
       })
     if (zone === "manual") return manual()
-    const saleActive = isSaleActive(settings, now)
     const free = isFreeDelivery(zone, originalTotal, settings, now)
 
     if (zone === "ibadan") {
@@ -91,6 +97,7 @@ export async function POST(request: Request) {
         zone,
         saleActive,
         free,
+        freeAboveNgn: freeAboveFor("ibadan"),
         options: ibadanOptions(originalTotal, settings, now),
       })
     }
@@ -143,10 +150,10 @@ export async function POST(request: Request) {
       : null
 
     if (options.length > 0 || homeOption) {
-      return NextResponse.json({ zone, saleActive, free, options, home: homeOption })
+      return NextResponse.json({ zone, saleActive, free, freeAboveNgn: freeAboveFor("gig"), options, home: homeOption })
     }
     if (fallback) {
-      return NextResponse.json({ zone, saleActive, free, options: [], fallback })
+      return NextResponse.json({ zone, saleActive, free, freeAboveNgn: freeAboveFor("gig"), options: [], fallback })
     }
     // GIG is down or doesn't serve this state, and no fallback price is set: the owner
     // arranges delivery after the order (owner decision, Dec 2026).

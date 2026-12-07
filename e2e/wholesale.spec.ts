@@ -10,23 +10,20 @@ const ENQUIRY = {
 }
 
 test.describe("wholesale enquiry and WhatsApp", () => {
-  test("the form offers WhatsApp under the submit button", async ({ page }) => {
+  test("the form has no separate WhatsApp chat link (client, Dec 2026)", async ({ page }) => {
     await page.goto("/wholesale")
-    const link = page.getByRole("link", { name: "Message us on WhatsApp" })
-    await expect(link).toBeVisible()
-    await expect(link).toHaveAttribute("href", /^https:\/\/wa\.me\/\d+\?text=/)
-    await expect(link).toHaveAttribute("target", "_blank")
-    await expect(link).toHaveAttribute("rel", /noopener/)
-    await expect(page.getByText(/Prefer to chat\?/)).toBeVisible()
+    await expect(page.getByRole("button", { name: "Submit Enquiry" })).toBeVisible()
+    await expect(page.getByText(/Prefer to chat\?/)).toHaveCount(0)
+    await expect(page.getByRole("link", { name: "Message us on WhatsApp" })).toHaveCount(0)
   })
 
-  test("after sending, the visitor is taken to WhatsApp with a short summary of the enquiry", async ({
+  test("after sending, the visitor is taken to the wholesale WhatsApp group", async ({
     page,
     externalRequests,
   }) => {
     const posted: unknown[] = []
-    // Stand in for wa.me so the test never leaves the machine.
-    await page.route("https://wa.me/**", route =>
+    // Stand in for WhatsApp so the test never leaves the machine.
+    await page.route("https://chat.whatsapp.com/**", route =>
       route.fulfill({ contentType: "text/html", body: "<title>WhatsApp stub</title>" }),
     )
     await page.route("**/api/wholesale", async route => {
@@ -46,20 +43,11 @@ test.describe("wholesale enquiry and WhatsApp", () => {
     await form.getByLabel("Additional Notes").fill(ENQUIRY.notes)
     await submit.click()
 
-    // Client decision: redirect straight to WhatsApp after the enquiry is saved.
-    await page.waitForURL(/^https:\/\/wa\.me\//)
+    // Client decision: redirect straight to the wholesale group after the enquiry is saved.
+    await page.waitForURL("https://chat.whatsapp.com/KaMLrYKfQHWJCxiMcQjoQh")
     expect(posted).toHaveLength(1)
-    const href = page.url()
-    expect(href).toMatch(/^https:\/\/wa\.me\/\d+\?text=/)
-    const text = new URL(href).searchParams.get("text")!
-    expect(text).toContain(`Name: ${ENQUIRY.name}`)
-    expect(text).toContain(`Business: ${ENQUIRY.business} (Retail Store)`)
-    expect(text).toContain(`Looking for: ${ENQUIRY.notes}`)
-    // Contact details already reached the team through the form.
-    expect(text).not.toContain(ENQUIRY.email)
-    expect(text).not.toContain(ENQUIRY.phone)
     // The only outside request is the (stubbed) WhatsApp hand-off itself.
-    const others = externalRequests.filter(o => o !== "https://wa.me")
+    const others = externalRequests.filter(o => o !== "https://chat.whatsapp.com")
     externalRequests.length = 0
     externalRequests.push(...others)
   })

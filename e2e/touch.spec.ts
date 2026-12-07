@@ -33,7 +33,7 @@ test.describe("touch: header controls", () => {
 })
 
 test.describe("touch: side menu links", () => {
-  test("the side menu lists Shop Wholesale, and it opens the wholesale page", async ({ page }) => {
+  test("the side menu lists Shop Wholesale after Shop by ingredient, and it opens the wholesale page", async ({ page }) => {
     await page.goto("/")
     const header = page.getByRole("banner")
     await waitForHydration(header.getByRole("button", { name: "Open menu" }))
@@ -42,6 +42,14 @@ test.describe("touch: side menu links", () => {
     const wholesale = nav.getByRole("link", { name: "Shop Wholesale" })
     await expect(wholesale).toBeVisible()
     await expect(wholesale).toHaveAttribute("href", "/wholesale")
+    await expect(nav.getByRole("link", { name: "Shop Wholesale" })).toHaveCount(1)
+    // Client (Dec 2026): right after "Shop by ingredient".
+    const order = await nav.evaluate(el =>
+      [...el.querySelectorAll(":scope > div > details > summary, :scope > div > a")].map(n => n.textContent?.trim() ?? ""),
+    )
+    const ingredient = order.findIndex(t => /^Shop by ingredient/i.test(t))
+    expect(ingredient).toBeGreaterThan(-1)
+    expect(order[ingredient + 1]).toBe("Shop Wholesale")
     await wholesale.tap()
     await expect(page).toHaveURL(/\/wholesale$/)
     await expect(page.getByRole("heading", { level: 1, name: "Wholesale Store" })).toBeVisible()

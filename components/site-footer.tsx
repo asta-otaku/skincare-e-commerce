@@ -5,28 +5,8 @@ import { FooterNewsletter } from "@/components/footer-newsletter"
 import { SOCIAL_LINKS } from "@/lib/storefront-copy"
 import { getWhatsAppDisplay, getWhatsAppNumber } from "@/lib/whatsapp"
 
+// Client (Dec 2026): the footer keeps Help and Company only; shopping links live in the menu.
 const COLUMNS = [
-  {
-    title: "Shop",
-    links: [
-      { label: "All products", href: "/shop" },
-      { label: "Face", href: "/shop?category=face-cleansers-wash" },
-      { label: "Bath & body", href: "/shop?category=body-wash" },
-      { label: "Perfume", href: "/shop?category=body-mist-and-spray" },
-      { label: "Combo deals", href: "/deals" },
-      { label: "Offers", href: "/offers" },
-    ],
-  },
-  {
-    title: "Discover",
-    links: [
-      { label: "Brands", href: "/brands" },
-      { label: "Shop by concern", href: "/shop?filter=concerns" },
-      { label: "Shop by ingredient", href: "/shop?filter=ingredients" },
-      { label: "Journal", href: "/journal" },
-      { label: "Wholesale", href: "/wholesale" },
-    ],
-  },
   {
     title: "Help",
     links: [
@@ -96,8 +76,8 @@ export function SiteFooter() {
 
       {/* Main footer */}
       <div className="mx-auto max-w-7xl px-5 py-12 lg:px-8">
-        <div className="grid grid-cols-2 gap-x-6 gap-y-10 md:grid-cols-3 lg:grid-cols-[1.4fr_repeat(4,1fr)]">
-          <div className="col-span-2 md:col-span-3 lg:col-span-1">
+        <div className="grid grid-cols-2 gap-x-6 gap-y-10 md:grid-cols-[1.4fr_1fr_1fr]">
+          <div className="col-span-2 md:col-span-1">
             <Link href="/" aria-label="HAYDA SKINCo. home" className="inline-flex rounded-control bg-on-dark px-4 py-3">
               <BrandLogo className="h-10" />
             </Link>
@@ -106,7 +86,7 @@ export function SiteFooter() {
             </p>
             <ul className="mt-5 space-y-2 text-sm text-on-dark/80">
               <li className="flex items-center gap-2.5">
-                <MapPin aria-hidden className="size-4 shrink-0 text-blush" /> Lagos, Nigeria
+                <MapPin aria-hidden className="size-4 shrink-0 text-blush" /> Ibadan, Nigeria
               </li>
               <li>
                 <a href={`tel:+${getWhatsAppNumber()}`} className="inline-flex min-h-6 items-center gap-2.5 hover:text-on-dark">

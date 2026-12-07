@@ -22,6 +22,7 @@ const GIG_LAGOS = {
   zone: "gig",
   saleActive: true,
   free: false,
+  freeAboveNgn: 100000,
   options: [
     {
       id: "gig:4:540",
@@ -39,12 +40,13 @@ const IBADAN_SALE = {
   zone: "ibadan",
   saleActive: true,
   free: false,
+  freeAboveNgn: 50000,
   options: [{ id: "ibadan:sale", label: "Ibadan delivery", eta: "", feeNgn: 3000 }],
 }
 
 /** Default quote mock: Ibadan LGA -> sale flat fee; rest of Oyo -> arranged after order; else GIG. */
 const defaultQuote: QuoteMock = body =>
-  body.lga ? IBADAN_SALE : /oyo/i.test(String(body.state)) ? { zone: "manual", free: false } : GIG_LAGOS
+  body.lga ? IBADAN_SALE : /oyo/i.test(String(body.state)) ? { zone: "manual", free: false, freeAboveNgn: 100000 } : GIG_LAGOS
 
 async function mockGeoAndQuote(page: Page, quote: QuoteMock = defaultQuote) {
   const quoteBodies: Record<string, unknown>[] = []
@@ -127,7 +129,8 @@ async function gotoReview(page: Page) {
 }
 
 test.describe("delivery wording and checkout", () => {
-  for (const path of ["/", "/shop", PDP_PATH, "/shipping", "/faq", "/terms", "/offers", "/deals", "/login", "/register"]) {
+  // /faq is checked separately: the client's FAQ says free delivery is for sales and events only.
+  for (const path of ["/", "/shop", PDP_PATH, "/shipping", "/terms", "/offers", "/deals", "/login", "/register"]) {
     test(`${path}: no free-delivery, speed-tier or delivery-time claims`, async ({ page }) => {
       await page.goto(path)
       await expect(page.locator("main")).toBeVisible()
@@ -142,19 +145,36 @@ test.describe("delivery wording and checkout", () => {
     await expect(page.getByRole("dialog", { name: /Your cart/ }).getByText(NOTE)).toBeVisible()
   })
 
-  test("FAQs show the delivery times", async ({ page }) => {
+  test("FAQs: questions and answers, with the delivery fees and times", async ({ page }) => {
     await page.goto("/faq")
     const main = page.getByRole("main")
-    await expect(main).toContainText("Standard delivery takes 2 to 5 working days")
-    await expect(main).toContainText("Express arrives the same or next working day")
-    await expect(main).toContainText("Delivery to other states takes 2 to 5 working days")
+    await expect(page.getByRole("heading", { level: 1, name: "Frequently Asked Questions" })).toBeVisible()
+    for (const group of ["Ordering and payment", "Delivery", "Products and authenticity", "Returns and refunds", "Wholesale and account"]) {
+      await expect(main.getByRole("heading", { level: 2, name: group })).toBeVisible()
+    }
+    await expect(main.getByRole("heading", { level: 3, name: "How much does delivery cost, and how long does it take?" })).toBeVisible()
+    // Fees come from the delivery settings (code defaults in mock mode).
+    await expect(main).toContainText("Standard delivery (Ibadan only): ₦1,500. Takes 2 to 5 working days.")
+    // Bracketed spots match checkout: express ETA, and the payment methods checkout lists.
+    await expect(main).toContainText("Express delivery (Ibadan only): ₦3,500. Same or next working day.")
+    await expect(main).not.toContainText("12 noon")
+    await expect(main).toContainText(
+      "debit or credit card (Visa, Mastercard, Verve), bank transfer, USSD and mobile money (MTN, Airtel, Glo)",
+    )
+    await expect(main).toContainText("Delivery takes 2 to 5 working days.")
+    await expect(main).toContainText("within 7 days of delivery")
+    // Free delivery is only claimed as a sale/event offer.
+    await expect(main).toContainText("Free delivery is available only during our sales and special events.")
+    await expect(main).not.toContainText("[")
   })
 
   test("Ibadan during the sale: flat fee added to the total", async ({ page }) => {
     test.slow()
     const bodies = await startCheckout(page)
     await selectIbadan(page, "Ibadan North", "Bodija")
-    await expect(page.getByText(/delivered to your address by our rider/i)).toBeVisible()
+    // Client (Dec 2026): the free-delivery threshold for the address, not the rider line.
+    await expect(page.getByText("Free delivery on orders above ₦50,000.")).toBeVisible()
+    await expect(page.getByText(/delivered to your address by our rider/i)).toHaveCount(0)
     await gotoReview(page)
 
     expect(bodies.at(-1)).toMatchObject({ state: "Oyo", lga: "Ibadan North" })
@@ -212,6 +232,7 @@ test.describe("delivery wording and checkout", () => {
     await page.getByLabel("Local government area").selectOption({ label: "Elsewhere in Oyo State" })
     await page.getByLabel(/City/).selectOption({ label: "Ogbomoso" })
     await expect(page.getByText(/arrange delivery and share the fee/i)).toBeVisible()
+    await expect(page.getByText(/Free delivery on orders above ₦100,000\./)).toBeVisible()
     expect(bodies.at(-1)).toMatchObject({ state: "Oyo", lga: "" })
     await gotoReview(page)
 
@@ -235,6 +256,7 @@ test.describe("delivery wording and checkout", () => {
     await startCheckout(page)
     await selectDestination(page, "Lagos", "Ikeja")
     await expect(page.getByText(/Ikeja Terminal/)).toBeVisible()
+    await expect(page.getByText(/Free delivery on orders above ₦100,000\./)).toBeVisible()
     await gotoReview(page)
 
     const subtotal = naira(await value(page, "Subtotal").innerText())

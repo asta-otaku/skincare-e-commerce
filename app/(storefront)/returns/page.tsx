@@ -64,8 +64,8 @@ export default function ReturnsPage() {
 
           <section className="space-y-3">
             <h2 className="font-serif text-xl font-medium text-foreground">Hours</h2>
-            <p>Mon – Fri, 9am – 6pm WAT</p>
-            <p>Sat, 10am – 3pm WAT</p>
+            <p>Mon – Sat, 9am – 6pm WAT</p>
+            <p>Sun, 12pm – 6pm WAT</p>
           </section>
         </div>
 

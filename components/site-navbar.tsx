@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react"
+import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import Link from "next/link"
 import Image from "next/image"
 import { ArrowRight, ArrowUpRight, ChevronRight, Package, Search, ShoppingBag, User, Menu, ChevronDown, LogOut, MessageCircle } from "lucide-react"
@@ -40,9 +40,11 @@ const SKIN_NEEDS = [
   { label: "By skin type", items: ALL_SKIN_TYPES.map(t => ({ label: t, href: `/shop?skinType=${slugifyCatalogLabel(t)}` })) },
 ]
 
+const WHOLESALE_LINK = { label: "Shop Wholesale", href: "/wholesale" }
+
 const EXPLORE = [
   { label: "Journal", href: "/journal" },
-  { label: "Shop Wholesale", href: "/wholesale" },
+  WHOLESALE_LINK,
   { label: "About HAYDA", href: "/about" },
   { label: "Contact us", href: "/contact" },
 ]
@@ -456,7 +458,8 @@ export function SiteNavbar() {
                 </div>
               ))}
               {SKIN_NEEDS.map((group, i) => (
-                <div key={group.label} className="mm-item" style={{ "--i": sections.length + i + 1 } as CSSProperties}>
+                <Fragment key={group.label}>
+                <div className="mm-item" style={{ "--i": sections.length + i + 1 } as CSSProperties}>
                   <Disclosure
                     summary={`Shop ${group.label.toLowerCase()}`}
                     name="mobile-nav"
@@ -475,9 +478,24 @@ export function SiteNavbar() {
                     </ul>
                   </Disclosure>
                 </div>
+                {/* Client (Dec 2026): Shop Wholesale sits right after Shop by ingredient. */}
+                {group.label === "By ingredient" && (
+                  <div className="mm-item" style={{ "--i": sections.length + i + 1 } as CSSProperties}>
+                    <Link
+                      href={WHOLESALE_LINK.href}
+                      prefetch={false}
+                      onClick={closeMobile}
+                      className="flex min-h-14 items-center justify-between gap-3 border-b border-navy/10 py-3 font-serif text-2xl font-normal text-navy-deep"
+                    >
+                      {WHOLESALE_LINK.label}
+                      <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                    </Link>
+                  </div>
+                )}
+                </Fragment>
               ))}
               <ul className="grid grid-cols-2 gap-x-4 py-4">
-                {[...DIRECT_LINKS, ...EXPLORE].map((link, i) => (
+                {[...DIRECT_LINKS, ...EXPLORE.filter(l => l.href !== WHOLESALE_LINK.href)].map((link, i) => (
                   <li key={link.href} className="mm-item" style={{ "--i": sections.length + SKIN_NEEDS.length + i + 1 } as CSSProperties}>
                     <Link
                       href={link.href}

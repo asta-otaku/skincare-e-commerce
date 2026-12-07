@@ -31,7 +31,7 @@ import {
   OTHER_AREA,
   type IbadanLga,
 } from "@/lib/delivery/settings";
-import { getUnitPriceForQuantity } from "@/lib/products";
+import { formatPrice, getUnitPriceForQuantity } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import {
   getAddresses,
@@ -199,6 +199,8 @@ type DeliveryState = {
   selectedId: string | null;
   /** Free delivery applies (sale rules). */
   free: boolean;
+  /** During a sale: items total (original prices) above which delivery is free here. */
+  freeAboveNgn: number | null;
   loading: boolean;
   error: string;
 };
@@ -208,6 +210,7 @@ const EMPTY_DELIVERY: DeliveryState = {
   options: [],
   selectedId: null,
   free: false,
+  freeAboveNgn: null,
   loading: false,
   error: "",
 };
@@ -292,7 +295,7 @@ function NoteBox({
     <p
       role="note"
       className={cn(
-        "flex items-start gap-3 border border-navy/15 bg-secondary px-4 py-3 text-sm text-navy-deep",
+        "flex items-start gap-3 border border-navy/15 bg-background px-4 py-3 text-sm text-navy-deep",
         className,
       )}
     >
@@ -306,6 +309,11 @@ const MANUAL_ZONE_NOTE =
   "We’ll contact you after your order to arrange delivery and share the fee — nothing is charged for delivery now.";
 const MANUAL_ZONE_FREE_NOTE =
   "Your order qualifies for free delivery. We’ll contact you after your order to arrange it.";
+
+/** "Free delivery on orders above ₦50,000." (the threshold for this address, during a sale) */
+function freeDeliveryOffer(aboveNgn: number): string {
+  return `Free delivery on orders above ${formatPrice(aboveNgn)}.`;
+}
 
 /** Delivery options block on the shipping step, by zone. */
 function DeliverySection({
@@ -344,21 +352,26 @@ function DeliverySection({
   }
   if (delivery.zone === "manual") {
     return (
-      <NoteBox>{delivery.free ? MANUAL_ZONE_FREE_NOTE : MANUAL_ZONE_NOTE}</NoteBox>
+      <NoteBox>
+        {delivery.free ? MANUAL_ZONE_FREE_NOTE : MANUAL_ZONE_NOTE}
+        {!delivery.free && delivery.freeAboveNgn != null && <> {freeDeliveryOffer(delivery.freeAboveNgn)}</>}
+      </NoteBox>
     );
   }
   if (delivery.options.length > 0) {
     return (
       <fieldset>
         <legend className="mb-3 text-sm text-muted-foreground">
-          {delivery.zone === "ibadan"
-            ? "Delivered to your address by our rider in Ibadan."
-            : delivery.options.some((o) => o.id === "gig:home")
-              ? "Delivered by GIG Logistics: to your address, or pick up from a GIG terminal near you."
-              : "Pick up from a GIG terminal near you."}{" "}
+          {/* Client (Dec 2026): no rider line for Ibadan; say when delivery becomes free instead. */}
+          {delivery.zone === "gig" &&
+            (delivery.options.some((o) => o.id === "gig:home")
+              ? "Delivered by GIG Logistics: to your address, or pick up from a GIG terminal near you. "
+              : "Pick up from a GIG terminal near you. ")}
           {delivery.free
             ? "Your order qualifies for free delivery."
-            : "The fee is added to your total."}
+            : delivery.freeAboveNgn != null
+              ? freeDeliveryOffer(delivery.freeAboveNgn)
+              : "The fee is added to your total."}
         </legend>
         <div className="space-y-2">
           {delivery.options.map((o) => {
@@ -369,8 +382,8 @@ function DeliverySection({
                 className={cn(
                   "flex min-h-16 cursor-pointer items-center gap-4 rounded-control border p-4 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring",
                   checked
-                    ? "border-navy bg-secondary"
-                    : "border-input hover:border-navy",
+                    ? "border-navy bg-background ring-1 ring-navy"
+                    : "border-input bg-background hover:border-navy",
                 )}
               >
                 <input
@@ -687,11 +700,17 @@ export default function CheckoutPage() {
             selectedId:
               options.find((o) => o.id === prev.selectedId)?.id ?? options[0]?.id ?? null,
             free: Boolean(data.free),
+            freeAboveNgn: typeof data.freeAboveNgn === "number" ? data.freeAboveNgn : null,
             loading: false,
             error: options.length ? "" : "No delivery options are available for this address yet.",
           }));
         } else {
-          setDelivery({ ...EMPTY_DELIVERY, zone: "manual", free: Boolean(data.free) });
+          setDelivery({
+            ...EMPTY_DELIVERY,
+            zone: "manual",
+            free: Boolean(data.free),
+            freeAboveNgn: typeof data.freeAboveNgn === "number" ? data.freeAboveNgn : null,
+          });
         }
       } catch {
         if (!cancelled) setDelivery({ ...EMPTY_DELIVERY, error: "Could not load delivery options." });
@@ -1026,7 +1045,7 @@ export default function CheckoutPage() {
 
   if (cartLoading) {
     return (
-      <>
+      <div className="min-h-screen bg-secondary">
         {header}
         <div role="status" className="mx-auto max-w-6xl px-5 py-10 md:px-8">
           <span className="sr-only">Loading your cart</span>
@@ -1040,10 +1059,10 @@ export default function CheckoutPage() {
                 <div key={i} className="h-12 animate-pulse bg-muted/50" />
               ))}
             </div>
-            <div className="hidden h-72 animate-pulse bg-porcelain lg:block" />
+            <div className="hidden h-72 animate-pulse bg-background lg:block" />
           </div>
         </div>
-      </>
+      </div>
     );
   }
 
@@ -1095,7 +1114,8 @@ export default function CheckoutPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background">
+    // Client (Dec 2026): light pink page; inputs, choices and the receipt stay white.
+    <div className="min-h-screen bg-secondary">
       {header}
 
       <div className="mx-auto max-w-6xl px-5 py-6 md:px-8 md:py-10">
@@ -1208,7 +1228,7 @@ export default function CheckoutPage() {
 /** Primary step action: pinned to the bottom of the screen on phones. */
 function StepActions({ children }: { children: React.ReactNode }) {
   return (
-    <div className="sticky bottom-0 z-10 -mx-5 mt-8 flex gap-3 border-t border-border bg-background/90 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-xl md:static md:mx-0 md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none">
+    <div className="sticky bottom-0 z-10 -mx-5 mt-8 flex gap-3 border-t border-border bg-secondary/90 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-xl md:static md:mx-0 md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none">
       {children}
     </div>
   );
@@ -1586,7 +1606,7 @@ function PaystackPaymentStep({
         by Paystack.
       </p>
 
-      <div className="mt-6 flex flex-wrap items-end justify-between gap-4 bg-porcelain p-5">
+      <div className="mt-6 flex flex-wrap items-end justify-between gap-4 bg-background p-5">
         <div>
           <p className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
             Amount to pay
@@ -1618,8 +1638,8 @@ function PaystackPaymentStep({
                 className={cn(
                   "flex min-h-16 cursor-pointer items-center gap-4 rounded-control border p-4 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring",
                   checked
-                    ? "border-navy bg-secondary"
-                    : "border-input hover:border-navy",
+                    ? "border-navy bg-background ring-1 ring-navy"
+                    : "border-input bg-background hover:border-navy",
                 )}
               >
                 <input
