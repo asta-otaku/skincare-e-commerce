@@ -1,4 +1,4 @@
-import { test, expect, expectHeroSlide, waitForHydration, PDP_PATH } from "./fixtures"
+import { test, expect, expectHeroSlide, waitForHydration, PDP_PATH, firstAnnouncement } from "./fixtures"
 import type { Page } from "@playwright/test"
 
 // Runs in the "reduced-motion" project (prefers-reduced-motion: reduce).
@@ -73,7 +73,7 @@ test.describe("reduced motion", () => {
     expect(await track.evaluate(el => getComputedStyle(el).animationName)).toBe("none")
     const items = page.getByRole("list", { name: "Store announcements" }).getByRole("listitem")
     await expect(items.first()).toBeVisible()
-    await expect(items.first()).toHaveText("Launching soon. We're still working on the site")
+    await expect(items.first()).toHaveText(firstAnnouncement())
     await expect(items.nth(1)).toBeHidden()
     await expect(page.locator(".announce-list[aria-hidden]")).toBeHidden()
   })

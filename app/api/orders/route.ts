@@ -567,7 +567,8 @@ export async function POST(request: Request) {
       }
     }
 
-    const tax = Math.round(subtotal * 0.075)
+    // No VAT (client, Dec 2026). The column stays for older orders.
+    const tax = 0
 
     let discount = 0
     const appliedCodes: string[] = []

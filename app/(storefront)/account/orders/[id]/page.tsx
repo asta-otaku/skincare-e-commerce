@@ -225,10 +225,13 @@ export default function AccountOrderDetailPage({ params }: { params: Promise<{ i
                 ? "Free"
                 : DELIVERY_LINE_LABEL}</span>
         </div>
-        <div className="flex justify-between text-sm">
-          <span className="font-light text-muted-foreground">VAT</span>
-          <span>{formatPrice(order.tax)}</span>
-        </div>
+        {/* Only older orders carry VAT; it was removed from checkout in Dec 2026. */}
+        {order.tax > 0 && (
+          <div className="flex justify-between text-sm">
+            <span className="font-light text-muted-foreground">VAT</span>
+            <span>{formatPrice(order.tax)}</span>
+          </div>
+        )}
         <div className="flex justify-between text-sm border-t border-border pt-2 font-medium">
           <span>Total</span>
           <span>{formatPrice(order.total)}</span>

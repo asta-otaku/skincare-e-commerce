@@ -19,6 +19,13 @@ import { SITE_HOLDING } from '@/lib/holding'
 /** While the holding page is on, nothing in the storefront is indexed. */
 export const metadata: Metadata = SITE_HOLDING ? { robots: { index: false, follow: false } } : {}
 
+/**
+ * The announcement bar reads the sale settings (Admin → Delivery). Pages without their own
+ * revalidate would otherwise keep the build-time bar until the next deploy; the lowest value
+ * across layout and page wins, so pages that already revalidate sooner are unaffected.
+ */
+export const revalidate = 3600
+
 export default function StorefrontLayout({ children }: { children: React.ReactNode }) {
   const storefront = (
     <UserAuthProvider>

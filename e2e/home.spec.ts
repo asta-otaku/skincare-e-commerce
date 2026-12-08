@@ -1,4 +1,4 @@
-import { test, expect, expectHeroSlide, waitForHydration } from "./fixtures"
+import { test, expect, expectHeroSlide, firstAnnouncement, waitForHydration } from "./fixtures"
 
 const HERO_TITLE_1 = "Dark Spots. Acne. Dryness. We Have Your Fix."
 
@@ -200,7 +200,7 @@ test.describe("home: announcement bar", () => {
     const bar = page.getByRole("region", { name: /Announcements/ })
     const track = bar.locator(".announce-track")
     await expect(page.getByRole("list", { name: "Store announcements" }).getByRole("listitem").first()).toHaveText(
-      "Launching soon. We're still working on the site",
+      firstAnnouncement(),
     )
     // Two copies, one hidden from assistive tech: the loop moves exactly one copy.
     await expect(track.locator("ul")).toHaveCount(2)

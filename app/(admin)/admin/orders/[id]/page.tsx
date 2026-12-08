@@ -248,7 +248,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
             <div className="border-t border-border px-6 py-4 space-y-1.5">
               <Row label="Subtotal" value={formatCurrency(order.subtotal)} />
               <Row label="Delivery" value={order.shippingCost === 0 ? "Not charged at checkout" : formatCurrency(order.shippingCost)} />
-              <Row label="Tax" value={formatCurrency(order.tax)} />
+              {order.tax > 0 && <Row label="VAT" value={formatCurrency(order.tax)} />}
               <Row label="Total" value={formatCurrency(order.total)} bold />
             </div>
           </div>

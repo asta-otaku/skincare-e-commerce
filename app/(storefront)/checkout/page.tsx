@@ -894,8 +894,8 @@ export default function CheckoutPage() {
     !delivery.error &&
     (delivery.zone === "manual" || Boolean(selectedOption));
 
-  const tax = Math.round(subtotal * 0.075);
-  const total = Math.max(0, subtotal - discount + shippingCost + tax);
+  // No VAT (client, Dec 2026): the total is the items, less discounts, plus delivery.
+  const total = Math.max(0, subtotal - discount + shippingCost);
 
   async function handleConfirm() {
     setPaying(true);
@@ -1099,7 +1099,6 @@ export default function CheckoutPage() {
     removePromo,
     promoError,
     rewardMsg,
-    tax,
     total,
     shippingCost,
     deliveryFree,
@@ -1198,7 +1197,6 @@ export default function CheckoutPage() {
                 headingRef={stepHeadingRef}
                 shipping={shipping}
                 paymentMethod={paymentMethod}
-                tax={tax}
                 discount={discount}
                 appliedPromos={appliedPromos}
                 subtotal={subtotal}
@@ -1697,7 +1695,6 @@ const METHOD_LABELS: Record<PaymentMethod, string> = {
 function ReviewStep({
   shipping,
   paymentMethod,
-  tax,
   discount,
   appliedPromos,
   subtotal,
@@ -1716,7 +1713,6 @@ function ReviewStep({
   headingRef: React.RefObject<HTMLHeadingElement | null>;
   shipping: ShippingData;
   paymentMethod: PaymentMethod;
-  tax: number;
   discount: number;
   appliedPromos: AppliedPromo[];
   subtotal: number;
@@ -1841,7 +1837,6 @@ function ReviewStep({
               )
             }
           />
-          <LineItem label="VAT (7.5%)" value={<Money amount={tax} />} />
           <div className="border-t border-border pt-2.5">
             <LineItem label="Total" value={<Money amount={total} />} bold />
           </div>
@@ -1898,7 +1893,6 @@ function OrderSummary({
   removePromo,
   promoError,
   rewardMsg,
-  tax,
   total,
   shippingCost,
   deliveryFree,
@@ -1923,7 +1917,6 @@ function OrderSummary({
   removePromo: (code: string) => void;
   promoError: string;
   rewardMsg: React.ReactNode;
-  tax: number;
   total: number;
   shippingCost: number;
   deliveryFree: boolean;
@@ -2232,11 +2225,6 @@ function OrderSummary({
                 DELIVERY_LINE_LABEL
               )
             }
-            small
-          />
-          <LineItem
-            label="VAT (7.5%)"
-            value={<MoneyTicker amount={tax} />}
             small
           />
           <div className="mt-3 border-t-2 border-double border-navy/30 pt-3 font-sans">

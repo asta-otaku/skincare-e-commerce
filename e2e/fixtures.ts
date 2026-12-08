@@ -52,6 +52,18 @@ export const test = base.extend<{ externalRequests: string[]; quietPage: void }>
 export { expect }
 
 /** Products in the mock catalogue (lib/products.ts) used across specs. */
+/**
+ * The sale announcement (client wording, Dec 2026) leads the bar while the sale is on. Mock
+ * mode uses the code defaults: sale on until 16 Dec 2026 (WAT), then the bar starts with the
+ * standing messages.
+ */
+export const SALE_ANNOUNCEMENT =
+  "Launch sale until 16th Dec. Up to 15% off. Free delivery on orders above ₦50,000 in Ibadan and above ₦100,000 to other states."
+export function firstAnnouncement(now = new Date()): string {
+  const wat = new Date(now.getTime() + 60 * 60 * 1000).toISOString().slice(0, 10)
+  return wat <= "2026-12-16" ? SALE_ANNOUNCEMENT : "Authentic products"
+}
+
 export const PDP_PATH = "/product/cerave-hydrating-cleanser"
 export const PDP_NAME = "Hydrating Facial Cleanser"
 

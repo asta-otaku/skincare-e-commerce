@@ -1,4 +1,4 @@
-import { test, expect, addPdpItemToCart, PDP_PATH } from "./fixtures"
+import { test, expect, addPdpItemToCart, PDP_PATH, SALE_ANNOUNCEMENT } from "./fixtures"
 import type { Page, Route } from "@playwright/test"
 
 /**
@@ -8,7 +8,7 @@ import type { Page, Route } from "@playwright/test"
  *   - Rest of Oyo, outside Nigeria, or GIG can't price -> arranged after the order, no fee
  * Geo + quote endpoints are mocked so these are deterministic regardless of config.
  */
-const NOTE = /Delivery options and fees are shown at checkout/
+const NOTE = "Shipping and delivery options are shown at checkout based on your location."
 // Pre-checkout pages must not promise free delivery (it depends on the address and the sale).
 const FORBIDDEN = /free (standard )?(delivery|shipping)/i
 
@@ -140,7 +140,11 @@ test.describe("delivery wording and checkout", () => {
 
   test("cart sheet carries the zone-neutral delivery wording", async ({ page }) => {
     await addPdpItemToCart(page)
-    expect(await page.getByRole("list", { name: "Store announcements" }).innerText()).not.toMatch(FORBIDDEN)
+    // The bar may promise free delivery only in the sale announcement, with the sale's thresholds.
+    const announcements = await page.getByRole("list", { name: "Store announcements" }).getByRole("listitem").allInnerTexts()
+    for (const text of announcements) {
+      if (FORBIDDEN.test(text)) expect(text.toLowerCase()).toBe(SALE_ANNOUNCEMENT.toLowerCase())
+    }
     await page.getByRole("button", { name: "Cart, 1 item" }).click()
     await expect(page.getByRole("dialog", { name: /Your cart/ }).getByText(NOTE)).toBeVisible()
   })
@@ -180,10 +184,11 @@ test.describe("delivery wording and checkout", () => {
     expect(bodies.at(-1)).toMatchObject({ state: "Oyo", lga: "Ibadan North" })
     const subtotal = naira(await value(page, "Subtotal").innerText())
     const delivery = naira(await value(page, "Delivery").innerText())
-    const vat = naira(await value(page, "VAT").innerText())
     const total = naira(await value(page, "Total").innerText())
     expect(delivery).toBe(3000)
-    expect(total).toBe(subtotal + 3000 + vat)
+    expect(total).toBe(subtotal + 3000)
+    // No VAT (client, Dec 2026).
+    await expect(page.getByText(/VAT/)).toHaveCount(0)
     await expect(page.getByRole("main")).toContainText("Bodija, Ibadan North")
   })
 
@@ -200,9 +205,8 @@ test.describe("delivery wording and checkout", () => {
 
     await expect(value(page, "Delivery")).toHaveText("Free")
     const subtotal = naira(await value(page, "Subtotal").innerText())
-    const vat = naira(await value(page, "VAT").innerText())
     const total = naira(await value(page, "Total").innerText())
-    expect(total).toBe(subtotal + vat)
+    expect(total).toBe(subtotal)
   })
 
   test("Ibadan after the sale: choose Standard or Express", async ({ page }) => {
@@ -238,8 +242,7 @@ test.describe("delivery wording and checkout", () => {
 
     await expect(value(page, "Delivery")).toHaveText("Arranged after order")
     const subtotal = naira(await value(page, "Subtotal").innerText())
-    const vat = naira(await value(page, "VAT").innerText())
-    expect(naira(await value(page, "Total").innerText())).toBe(subtotal + vat)
+    expect(naira(await value(page, "Total").innerText())).toBe(subtotal)
   })
 
   test("GIG can't price the address: arranged after the order; free when the sale applies", async ({ page }) => {
@@ -261,10 +264,9 @@ test.describe("delivery wording and checkout", () => {
 
     const subtotal = naira(await value(page, "Subtotal").innerText())
     const delivery = naira(await value(page, "Delivery").innerText())
-    const vat = naira(await value(page, "VAT").innerText())
     const total = naira(await value(page, "Total").innerText())
     expect(delivery).toBe(3500)
-    expect(total).toBe(subtotal + 3500 + vat)
+    expect(total).toBe(subtotal + 3500)
     await expect(page.getByRole("main").getByText(/Ikeja Terminal/)).toBeVisible()
   })
 
