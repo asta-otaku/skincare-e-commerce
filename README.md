@@ -110,7 +110,7 @@ Copy from `.env.local.example`. Never commit real secrets.
 | `PAYSTACK_SECRET_KEY` | **No** | `sk_test_…` or `sk_live_…` |
 | `RESEND_API_KEY` | **No** | Transactional email |
 | `EMAIL_FROM` / `EMAIL_TO` | Mixed | Sender + notify inbox |
-| `NEXT_PUBLIC_WHATSAPP_NUMBER` | Yes | Floating chat |
+| `NEXT_PUBLIC_WHATSAPP_NUMBER` | Yes | The store's WhatsApp number with country code (e.g. 234…): chat button, menu, footer, contact, FAQs. No fallback in code; production builds fail without it |
 | `ALLOW_ADMIN_REGISTER` | **No** | `true` only if you need `/admin/register` in prod |
 | `ALLOW_MOCK_CHECKOUT` | **No** | Mock checkout only when Paystack secret is **unset**, never in production |
 | `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | **No** | Shared rate-limit store. Without them limits are per server instance only |

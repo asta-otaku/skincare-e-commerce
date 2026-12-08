@@ -82,6 +82,8 @@ Object.assign(baseEnv, {
   NEXT_DIST_DIR: distDir,
   NEXT_TELEMETRY_DISABLED: "1",
   NEXT_PUBLIC_SITE_URL: `http://localhost:${port}`,
+  // Synthetic number: the real one comes from the environment and must not reach tests.
+  NEXT_PUBLIC_WHATSAPP_NUMBER: "2348000000000",
   E2E_NETWORK_LOG: networkLog,
   E2E_NETWORK_GUARD_MARK: guardMark,
   NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require ${JSON.stringify(guard)}`.trim(),

@@ -160,7 +160,7 @@ export default function WholesalePage() {
                 </label>
                 <label className="flex flex-col gap-1.5">
                   <span className="text-[11px] font-light uppercase tracking-[0.15em] text-muted-foreground">Phone Number *</span>
-                  <input required type="tel" value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} className={inputClass} placeholder="+234 813 730 9609" />
+                  <input required type="tel" value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} className={inputClass} placeholder="+234 800 000 0000" />
                 </label>
                 <label className="flex flex-col gap-1.5">
                   <span className="text-[11px] font-light uppercase tracking-[0.15em] text-muted-foreground">Business Type *</span>

@@ -12,6 +12,18 @@ function supabaseHostname() {
 
 const supabaseHost = supabaseHostname()
 
+// The store's WhatsApp number lives only in the environment (lib/whatsapp.ts has no fallback).
+// `next build` and `next start` run with NODE_ENV=production: stop here rather than ship
+// WhatsApp links without a number.
+if (process.env.NODE_ENV === "production") {
+  const digits = (process.env.NEXT_PUBLIC_WHATSAPP_NUMBER ?? "").replace(/\D/g, "")
+  if (digits.length < 10) {
+    throw new Error(
+      "NEXT_PUBLIC_WHATSAPP_NUMBER is not set: add the store's WhatsApp number (with country code, e.g. 234…) to the environment.",
+    )
+  }
+}
+
 /**
  * Content-Security-Policy, shipped as Report-Only first: violations show in the
  * browser console without breaking anything. Switch the header name to

@@ -27,7 +27,7 @@ Add to `.env` (see `.env.local.example`):
 RESEND_API_KEY=re_xxxx
 EMAIL_FROM=HAYDA SKINCo. <onboarding@resend.dev>
 EMAIL_TO=your-resend-account-email@example.com
-NEXT_PUBLIC_WHATSAPP_NUMBER=2348137309609
+NEXT_PUBLIC_WHATSAPP_NUMBER=234XXXXXXXXXX
 ```
 
 **Domain caveat:** Until you verify `haydaskinco.com` in Resend, use `onboarding@resend.dev` as the from address. Resend will **only deliver to the email on your Resend account** (any other `to` address returns 403 and the UI will now show that error). Subscribe / test with that same address. After verification, set:
@@ -62,7 +62,7 @@ Creates:
 5. Register → welcome email
 6. Redeem reward → promo code email
 7. Forgot password → Supabase reset email
-8. WhatsApp links use `+234 813 730 9609`
+8. WhatsApp links use the number in `NEXT_PUBLIC_WHATSAPP_NUMBER`
 9. `/admin/inbox` lists submissions
 
 ---

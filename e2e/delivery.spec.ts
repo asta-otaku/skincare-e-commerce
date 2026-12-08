@@ -134,7 +134,21 @@ test.describe("delivery wording and checkout", () => {
     test(`${path}: no free-delivery, speed-tier or delivery-time claims`, async ({ page }) => {
       await page.goto(path)
       await expect(page.locator("main")).toBeVisible()
-      expect(await page.locator("body").innerText()).not.toMatch(FORBIDDEN)
+      // The sale announcement (client, Dec 2026) is the one place allowed to mention free
+      // delivery, with the sale's thresholds; everything else on the page is checked as before.
+      const bar = page.getByRole("region", { name: /Announcements/ })
+      // innerText skips display:none, so hide the bar for the read and put it back.
+      const text = await page.locator("body").evaluate(body => {
+        const bars = [...body.querySelectorAll<HTMLElement>(".announce")]
+        bars.forEach(el => (el.style.display = "none"))
+        const t = (body as HTMLElement).innerText
+        bars.forEach(el => (el.style.display = ""))
+        return t
+      })
+      expect(text).not.toMatch(FORBIDDEN)
+      for (const item of await bar.getByRole("listitem").allInnerTexts()) {
+        if (FORBIDDEN.test(item)) expect(item.toLowerCase()).toBe(SALE_ANNOUNCEMENT.toLowerCase())
+      }
     })
   }
 
