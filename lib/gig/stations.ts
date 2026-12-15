@@ -31,10 +31,16 @@ export async function getStationsByState(stateId: number): Promise<GigStation[]>
 export async function getServiceCentresByStation(stationId: number): Promise<GigServiceCentre[]> {
   const hit = serviceCentresCache.get(stationId)
   if (hit && Date.now() - hit.at < TTL_MS) return hit.data
-  const data =
+  const raw =
     (await gigFetch<GigServiceCentre[]>("/serviceCentresByStation", {
       query: { StationId: stationId },
     })) ?? []
+  // Keep only this station's terminals. If GIG ever ignores the StationId filter, a customer in
+  // Kano must not be offered a Lagos terminal (seen on the live site, Dec 2026).
+  const data = raw.filter(c => c.StationId == null || Number(c.StationId) === stationId)
+  if (data.length < raw.length) {
+    console.error(`[gig] serviceCentresByStation ${stationId}: dropped ${raw.length - data.length} of ${raw.length} terminals from other stations`)
+  }
   serviceCentresCache.set(stationId, { at: Date.now(), data })
   return data
 }

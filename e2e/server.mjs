@@ -84,6 +84,8 @@ Object.assign(baseEnv, {
   NEXT_PUBLIC_SITE_URL: `http://localhost:${port}`,
   // Synthetic number: the real one comes from the environment and must not reach tests.
   NEXT_PUBLIC_WHATSAPP_NUMBER: "2348000000000",
+  // Meta Pixel off (lib/meta-pixel.ts): tests must not load facebook.net or send ad events.
+  NEXT_PUBLIC_META_PIXEL_ID: "",
   E2E_NETWORK_LOG: networkLog,
   E2E_NETWORK_GUARD_MARK: guardMark,
   NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require ${JSON.stringify(guard)}`.trim(),
