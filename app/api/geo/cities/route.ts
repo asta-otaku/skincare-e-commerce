@@ -13,6 +13,9 @@ export const OTHER_CITY = "Other (not listed)"
  * LGA -> areas list (Admin → Delivery). Checkout shows an LGA dropdown, then an area
  * dropdown; `cities` then holds the rest of Oyo State (Ibadan removed) for the
  * "Elsewhere in Oyo State" choice. "Other (not listed)" is always last.
+ *
+ * Browser cache only (`private`): the live site's CDN (Netlify) leaves the query string out
+ * of its cache key, so a shared copy gave every state Lagos's cities (Dec 2026).
  */
 export async function GET(request: Request) {
   const sp = new URL(request.url).searchParams
@@ -28,8 +31,8 @@ export async function GET(request: Request) {
     names.push(OTHER_CITY)
     return NextResponse.json(
       { cities: names, ibadanLgas: ibadanAreas },
-      // The LGA list is owner-editable: keep the CDN copy short.
-      { headers: { "Cache-Control": "public, max-age=60, s-maxage=60" } },
+      // The LGA list is owner-editable: keep the browser copy short.
+      { headers: { "Cache-Control": "private, max-age=60" } },
     )
   }
 
@@ -38,6 +41,6 @@ export async function GET(request: Request) {
 
   return NextResponse.json(
     { cities: names },
-    { headers: { "Cache-Control": "public, max-age=86400, s-maxage=86400" } },
+    { headers: { "Cache-Control": "private, max-age=86400" } },
   )
 }

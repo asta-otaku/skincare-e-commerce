@@ -30,8 +30,8 @@ import { jsonError, readJsonObject } from "@/lib/api-guard"
  * Delivery options for a destination (country / state / Ibadan LGA) and cart.
  *
  *   ibadan -> { zone, saleActive, free, options: DeliveryOption[] }   (owner's rider)
- *   gig    -> { zone, saleActive, free, options: GigDeliveryOption[], home? } (live GIG
- *             terminal pickup, plus home delivery to the town when GIG can price it)
+ *   gig    -> { zone, saleActive, free, options: GigDeliveryOption[], home? } (every public
+ *             GIG terminal in the state, nearest first, plus home delivery to the town when GIG can price it)
  *             or { ..., fallback: DeliveryOption }  when GIG can't be priced and the owner
  *             has set a fallback price (or the order ships free)
  *   manual -> { zone, free }  rest of Oyo, outside Nigeria, or GIG can't price this address
@@ -125,7 +125,7 @@ export async function POST(request: Request) {
           const cart = { units, subtotalNgn: subtotal }
           const location = approxNigeriaLocation(state, city)
           const [terminals, homeQuote] = await Promise.allSettled([
-            getGigTerminalOptions(stateId, cart),
+            getGigTerminalOptions(stateId, cart, { city, location }),
             location ? priceGigHomeDelivery(stateId, location, cart) : Promise.resolve(null),
           ])
           if (terminals.status === "fulfilled") options = terminals.value

@@ -189,7 +189,15 @@ type DeliveryOption = {
   title: string;
   detail: string;
   feeNgn: number;
+  /** Set for a GIG terminal: its name in the terminal list. */
+  terminal?: string;
 };
+
+/**
+ * Part of the state and city lookup URLs. Browsers may hold a wrong list for a day (another
+ * state's cities, Dec 2026); a new URL skips that copy. Raise it if the lists change.
+ */
+const GEO_VERSION = 2;
 
 type DeliveryZone = "ibadan" | "gig" | "manual";
 
@@ -197,6 +205,8 @@ type DeliveryState = {
   zone: DeliveryZone | null;
   options: DeliveryOption[];
   selectedId: string | null;
+  /** The state and town the options are for. */
+  destination: string;
   /** Free delivery applies (sale rules). */
   free: boolean;
   /** During a sale: items total (original prices) above which delivery is free here. */
@@ -209,6 +219,7 @@ const EMPTY_DELIVERY: DeliveryState = {
   zone: null,
   options: [],
   selectedId: null,
+  destination: "",
   free: false,
   freeAboveNgn: null,
   loading: false,
@@ -248,6 +259,7 @@ function toDeliveryOptions(data: {
       title: `GIG Terminal Pickup — ${o.serviceCentreName ?? "GIG"}`,
       detail: [o.address, DELIVERY_TIMES.otherStates].filter(Boolean).join(" · "),
       feeNgn: free ? 0 : Number(o.priceNgn) || 0,
+      terminal: o.serviceCentreName ?? "GIG terminal",
     }));
     const home = data.home
       ? [
@@ -359,6 +371,21 @@ function DeliverySection({
     );
   }
   if (delivery.options.length > 0) {
+    // Several terminals share one "Terminal Pickup" choice, with a list to pick from.
+    const terminals = delivery.options.filter((o) => o.terminal);
+    const pickList = terminals.length > 1;
+    const terminal =
+      terminals.find((o) => o.id === delivery.selectedId) ?? terminals[0];
+    const choices = pickList
+      ? [
+          ...delivery.options.filter((o) => !o.terminal),
+          {
+            ...terminal,
+            title: "GIG Terminal Pickup",
+            detail: `Choose from ${terminals.length} terminals · ${DELIVERY_TIMES.otherStates}`,
+          },
+        ]
+      : delivery.options;
     return (
       <fieldset>
         <legend className="mb-3 text-sm text-muted-foreground">
@@ -374,11 +401,11 @@ function DeliverySection({
               : "The fee is added to your total."}
         </legend>
         <div className="space-y-2">
-          {delivery.options.map((o) => {
+          {choices.map((o) => {
             const checked = delivery.selectedId === o.id;
             return (
               <label
-                key={o.id}
+                key={o.terminal ? "terminal" : o.id}
                 className={cn(
                   "flex min-h-16 cursor-pointer items-center gap-4 rounded-control border p-4 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring",
                   checked
@@ -410,6 +437,26 @@ function DeliverySection({
             );
           })}
         </div>
+        {pickList && terminal.id === delivery.selectedId && (
+          <Field
+            label="Pickup terminal"
+            required
+            hint={terminal.detail}
+            className="mt-4"
+          >
+            <Select
+              value={terminal.id}
+              onChange={(e) => onSelectDelivery(e.target.value)}
+            >
+              {terminals.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.terminal}
+                  {o.feeNgn !== terminal.feeNgn && ` (${formatPrice(o.feeNgn)})`}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
       </fieldset>
     );
   }
@@ -584,7 +631,7 @@ export default function CheckoutPage() {
       }
       try {
         const res = await fetch(
-          `/api/geo/states?country=${encodeURIComponent(code)}`,
+          `/api/geo/states?country=${encodeURIComponent(code)}&v=${GEO_VERSION}`,
         );
         const data = await res.json();
         if (cancelled || !Array.isArray(data.states)) return;
@@ -624,7 +671,7 @@ export default function CheckoutPage() {
       }
       try {
         const res = await fetch(
-          `/api/geo/cities?country=${encodeURIComponent(country)}&state=${encodeURIComponent(state)}`,
+          `/api/geo/cities?country=${encodeURIComponent(country)}&state=${encodeURIComponent(state)}&v=${GEO_VERSION}`,
         );
         const data = await res.json();
         if (cancelled) return;
@@ -694,11 +741,21 @@ export default function CheckoutPage() {
         }
         if (data.zone === "ibadan" || data.zone === "gig") {
           const options = toDeliveryOptions(data);
+          const destination = `${state}|${shipping.city}`;
+          // Keep the shopper's choice, except a terminal picked for another town: that gives
+          // way to the first terminal listed for this one.
+          const keep = (prev: DeliveryState) => {
+            const wasTerminal = prev.options.some((o) => o.id === prev.selectedId && o.terminal);
+            return wasTerminal && prev.destination !== destination
+              ? options.find((o) => o.terminal)
+              : options.find((o) => o.id === prev.selectedId);
+          };
           setDelivery((prev) => ({
             zone: data.zone,
             options,
             selectedId:
-              options.find((o) => o.id === prev.selectedId)?.id ?? options[0]?.id ?? null,
+              keep(prev)?.id ?? options[0]?.id ?? null,
+            destination,
             free: Boolean(data.free),
             freeAboveNgn: typeof data.freeAboveNgn === "number" ? data.freeAboveNgn : null,
             loading: false,

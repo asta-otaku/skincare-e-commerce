@@ -7,7 +7,8 @@
 
 import { priceShipment } from "./pricing"
 import { getServiceCentresByStation, getStationsByState } from "./stations"
-import { GigPickUpOption, type GigLatLng } from "./types"
+import { distanceSq, isPublicTerminal, pricingTerminal, rankTerminals, terminalPoint } from "./terminals"
+import { GigPickUpOption, type GigLatLng, type GigServiceCentre } from "./types"
 
 function num(env: string | undefined, fallback: number): number {
   const n = Number(env)
@@ -65,52 +66,60 @@ export function parseGigOptionId(id: string): { stationId: number; serviceCentre
 }
 
 /**
- * List GIG terminal-pickup options for a destination state: one representative
- * terminal (primary service centre) per giggo-active station, priced live.
- * Returns [] for states with no GIG coverage.
+ * Terminal pickup price for a station. One price covers every terminal of the station, so the
+ * quote and the order charge the same whichever terminal is chosen.
+ */
+async function priceStationPickup(stationId: number, centres: GigServiceCentre[], cart: CartSummary): Promise<number> {
+  const to = pricingTerminal(centres)
+  if (!to) throw new Error(`GIG station ${stationId} has no service centre`)
+  const price = await priceShipment({
+    senderStationId: gigConfig.originStationId(),
+    receiverStationId: stationId,
+    senderLocation: gigConfig.originLocation(),
+    receiverLocation: { Latitude: Number(to.Latitude), Longitude: Number(to.Longitude) },
+    pickUpOptions: GigPickUpOption.TerminalPickup,
+    weightKg: cartWeightKg(cart),
+    valueNgn: cart.subtotalNgn,
+  })
+  return Math.round(price.GrandTotal)
+}
+
+/**
+ * Every public GIG terminal in a destination state, priced live per station. Terminals in
+ * the shopper's town come first, then nearest first. Returns [] for states with no GIG coverage.
  */
 export async function getGigTerminalOptions(
   stateId: number,
   cart: CartSummary,
+  near: { city: string; location: GigLatLng | null } = { city: "", location: null },
 ): Promise<GigDeliveryOption[]> {
   const stations = (await getStationsByState(stateId)).slice(0, gigConfig.maxStationsPerState())
-  const weightKg = cartWeightKg(cart)
 
   const results = await Promise.allSettled(
     stations.map(async station => {
       const centres = await getServiceCentresByStation(station.StationId)
-      const centre = centres[0]
-      if (!centre) return null
-
-      const price = await priceShipment({
-        senderStationId: gigConfig.originStationId(),
-        receiverStationId: station.StationId,
-        senderLocation: gigConfig.originLocation(),
-        receiverLocation: { Latitude: Number(centre.Latitude), Longitude: Number(centre.Longitude) },
-        pickUpOptions: GigPickUpOption.TerminalPickup,
-        weightKg,
-        valueNgn: cart.subtotalNgn,
-      })
-
-      const option: GigDeliveryOption = {
-        id: gigOptionId(station.StationId, centre.ServiceCentreId),
-        provider: "gig",
-        stationId: station.StationId,
-        stationName: station.StationName,
-        serviceCentreId: centre.ServiceCentreId,
-        serviceCentreName: centre.ServiceCentreName,
-        address: (centre.Address ?? "").trim(),
-        priceNgn: Math.round(price.GrandTotal),
-      }
-      return option
+      const open = centres.filter(isPublicTerminal)
+      if (!open.length) return []
+      const priceNgn = await priceStationPickup(station.StationId, centres, cart)
+      return open.map(centre => ({ station, centre, priceNgn }))
     }),
   )
+  const priced = results.flatMap(r => (r.status === "fulfilled" ? r.value : []))
+  const byCentre = new Map(priced.map(p => [p.centre, p]))
 
-  return results
-    .filter((r): r is PromiseFulfilledResult<GigDeliveryOption | null> => r.status === "fulfilled")
-    .map(r => r.value)
-    .filter((o): o is GigDeliveryOption => o !== null)
-    .sort((a, b) => a.priceNgn - b.priceNgn)
+  return rankTerminals(priced.map(p => p.centre), near.city, near.location).map(centre => {
+    const { station, priceNgn } = byCentre.get(centre)!
+    return {
+      id: gigOptionId(station.StationId, centre.ServiceCentreId),
+      provider: "gig",
+      stationId: station.StationId,
+      stationName: station.StationName,
+      serviceCentreId: centre.ServiceCentreId,
+      serviceCentreName: centre.ServiceCentreName.trim(),
+      address: (centre.Address ?? "").trim(),
+      priceNgn,
+    }
+  })
 }
 
 /**
@@ -126,18 +135,8 @@ export async function priceGigTerminalOption(
   const centre = centres.find(c => c.ServiceCentreId === serviceCentreId)
   if (!centre) throw new Error(`GIG service centre ${serviceCentreId} not found for station ${stationId}`)
 
-  const price = await priceShipment({
-    senderStationId: gigConfig.originStationId(),
-    receiverStationId: stationId,
-    senderLocation: gigConfig.originLocation(),
-    receiverLocation: { Latitude: Number(centre.Latitude), Longitude: Number(centre.Longitude) },
-    pickUpOptions: GigPickUpOption.TerminalPickup,
-    weightKg: cartWeightKg(cart),
-    valueNgn: cart.subtotalNgn,
-  })
-
   return {
-    priceNgn: Math.round(price.GrandTotal),
+    priceNgn: await priceStationPickup(stationId, centres, cart),
     serviceCentreName: centre.ServiceCentreName,
     address: (centre.Address ?? "").trim(),
     stationName: centre.StationName,
@@ -153,15 +152,9 @@ export type GigHomeQuote = {
   stationName: string
 }
 
-function distanceSq(a: GigLatLng, b: GigLatLng): number {
-  const dLat = a.Latitude - b.Latitude
-  const dLng = (a.Longitude - b.Longitude) * Math.cos((a.Latitude * Math.PI) / 180)
-  return dLat * dLat + dLng * dLng
-}
-
 /**
  * Price GIG home delivery to an approximate receiver location: routed through the state's
- * GIG station whose primary service centre is nearest. Returns null if GIG has no station
+ * GIG station with the nearest terminal. Returns null if GIG has no station
  * with a service centre in the state. Throws on GIG API errors.
  */
 export async function priceGigHomeDelivery(
@@ -170,16 +163,20 @@ export async function priceGigHomeDelivery(
   cart: CartSummary,
 ): Promise<GigHomeQuote | null> {
   const stations = (await getStationsByState(stateId)).slice(0, gigConfig.maxStationsPerState())
-  const withCentres = await Promise.all(
-    stations.map(async station => ({ station, centre: (await getServiceCentresByStation(station.StationId))[0] })),
-  )
-  const candidates = withCentres.filter(c => c.centre)
+  const candidates = (
+    await Promise.all(
+      stations.map(async station => {
+        const centres = await getServiceCentresByStation(station.StationId)
+        const distances = centres.filter(isPublicTerminal).map(c => {
+          const point = terminalPoint(c)
+          return point ? distanceSq(point, receiverLocation) : Infinity
+        })
+        return centres.length ? [{ station, distance: Math.min(...distances, Infinity) }] : []
+      }),
+    )
+  ).flat()
   if (!candidates.length) return null
-  const nearest = candidates.reduce((best, c) => {
-    const loc = { Latitude: Number(c.centre!.Latitude), Longitude: Number(c.centre!.Longitude) }
-    const bestLoc = { Latitude: Number(best.centre!.Latitude), Longitude: Number(best.centre!.Longitude) }
-    return distanceSq(loc, receiverLocation) < distanceSq(bestLoc, receiverLocation) ? c : best
-  })
+  const nearest = candidates.reduce((best, c) => (c.distance < best.distance ? c : best))
 
   const price = await priceShipment({
     senderStationId: gigConfig.originStationId(),

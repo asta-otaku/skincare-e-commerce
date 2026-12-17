@@ -304,6 +304,43 @@ test.describe("delivery wording and checkout", () => {
     expect(naira(await value(page, "Delivery").innerText())).toBe(5200)
   })
 
+  test("Other states: pick a terminal from the list; another town starts from its own first terminal", async ({ page }) => {
+    test.slow()
+    const terminal = (id: number, name: string, priceNgn = 3500) => ({
+      ...GIG_LAGOS.options[0],
+      id: `gig:4:${id}`,
+      serviceCentreId: id,
+      serviceCentreName: name,
+      address: `${name} Road, Lagos`,
+      priceNgn,
+    })
+    const ikeja = terminal(17, "IKEJA")
+    const yaba = terminal(29, "YABA")
+    const epe = terminal(385, "EPE", 4100)
+    await startCheckout(page, body => ({
+      ...GIG_LAGOS,
+      options: body.city === "Ikeja" ? [ikeja, yaba, epe] : [epe, yaba, ikeja],
+      home: { id: "gig:home", label: "GIG Home Delivery", eta: "2 to 5 working days", feeNgn: 5200 },
+    }))
+    await selectDestination(page, "Lagos", "Ikeja")
+    const list = page.getByLabel("Pickup terminal")
+    await expect(page.getByRole("radio", { name: /GIG Home Delivery/ })).toBeChecked()
+    await expect(list).toHaveCount(0)
+
+    await page.getByRole("radio", { name: /GIG Terminal Pickup/ }).check()
+    await expect(list).toHaveValue("gig:4:17")
+    await expect(list.locator("option")).toHaveText(["IKEJA", "YABA", "EPE (₦4,100)"])
+    await list.selectOption("gig:4:29")
+    await expect(page.getByText(/YABA Road, Lagos/)).toBeVisible()
+    await gotoReview(page)
+    expect(naira(await value(page, "Delivery").innerText())).toBe(3500)
+    await expect(page.getByRole("main").getByText(/GIG Terminal Pickup — YABA/)).toBeVisible()
+
+    await page.getByRole("button", { name: "Edit" }).first().click()
+    await page.getByLabel(/City/).selectOption({ label: "Other (not listed)" })
+    await expect(list).toHaveValue("gig:4:385")
+  })
+
   test("GIG unavailable: the fallback price is offered", async ({ page }) => {
     test.slow()
     await startCheckout(page, () => ({
