@@ -47,7 +47,7 @@ export default async function BrandsPage() {
       <PageHeader
         eyebrow="Directory"
         title="Brands We Stock"
-        description="An A–Z of premium skincare brands, curated for Nigerian skin and climate. Every product is authentic and sourced from authorised distributors."
+        description="An A–Z of premium skincare brands for your skin, budget and choice. Every product is authentic and sourced from authorised distributors."
       />
 
       {brandsWithStock.length === 0 ? (

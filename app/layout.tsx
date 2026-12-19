@@ -134,7 +134,7 @@ export const metadata: Metadata = {
     template: "%s",
   },
   description:
-    "HAYDA SKINCo. is your one-stop destination for premium skincare in Nigeria. Shop trusted brands, serums, moisturisers, sunscreens, and combo deals — authentic products delivered nationwide.",
+    "Premium Skincare for your skin, budget and choice. Shop trusted brands, serums, moisturisers, sunscreens, and combo deals at HAYDA SKINCo. — authentic products delivered nationwide across Nigeria.",
   keywords: [
     "skincare Nigeria",
     "HAYDA SKINCo",
