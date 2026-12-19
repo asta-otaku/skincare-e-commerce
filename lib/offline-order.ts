@@ -1,0 +1,89 @@
+/**
+ * Rules and words for orders the store owner records for payments made outside the website.
+ * No server imports: the "New order" page and /api/admin/orders/create both use this file.
+ */
+import { formatPrice } from "@/lib/products"
+import type { PaymentMethod } from "@/lib/orders"
+
+export const ORDER_SOURCES = ["checkout", "admin"] as const
+export type OrderSource = (typeof ORDER_SOURCES)[number]
+
+/** Names come from PAYMENT_METHOD_LABELS (lib/orders.ts). */
+export const OFFLINE_PAYMENT_METHODS = [
+  "bank_transfer",
+  "cash",
+  "pos",
+] as const satisfies readonly PaymentMethod[]
+export type OfflinePaymentMethod = (typeof OFFLINE_PAYMENT_METHODS)[number]
+
+/** Written to `shipping_address.delivery.provider` by the route; read by lib/dispatch.ts. */
+export const OFFLINE_DELIVERY_PROVIDER = "offline"
+
+export const OFFLINE_DELIVERY_METHODS = [
+  { value: "pickup", label: "Collected in person" },
+  { value: "rider", label: "Rider (arranged by store)" },
+  { value: "courier", label: "Courier (arranged by store)" },
+] as const
+export type OfflineDeliveryMethod = (typeof OFFLINE_DELIVERY_METHODS)[number]["value"]
+
+export const OFFLINE_ORDER_MESSAGES = {
+  newOrderButton: "New order",
+  pageTitle: "New order (paid outside the website)",
+  sectionItems: "Items",
+  sectionCustomer: "Customer",
+  sectionDelivery: "Delivery",
+  sectionPayment: "Payment",
+  searchProducts: "Search products",
+  add: "Add",
+  quantity: "Quantity",
+  size: "Size",
+  remove: "Remove",
+  noItems: "No items yet. Search for a product to add it.",
+  noResults: (search: string) => `No products match “${search}”.`,
+  firstName: "Customer's first name",
+  lastName: "Customer's last name",
+  email: "Customer's email",
+  emailHint: "If this email has an account, the order shows there and earns points.",
+  phone: "Customer's phone",
+  address: "Delivery address (optional)",
+  city: "City (optional)",
+  state: "State (optional)",
+  subtotal: "Subtotal",
+  delivery: "Delivery",
+  agreedDiscount: "Agreed discount",
+  orderTotal: "Order total",
+  workingOutTotal: "Working out the total…",
+  previewFailed: "Could not work out the total. Check your connection and try again.",
+  saving: "Saving…",
+  deliveryFee: "Delivery fee (₦)",
+  amountReceived: "Amount received (₦)",
+  paymentReference: "Payment reference (optional)",
+  note: "Note (optional)",
+  agreedDiscountField: "Agreed discount (₦, optional)",
+  sendEmail: "Send the customer an order confirmation email",
+  save: "Save paid order",
+  saved: (reference: string) => `Order ${reference} saved as paid.`,
+  noMethod: "Choose how the customer paid.",
+  noProducts: "Add at least one product.",
+  saveFailed: "The order was not saved. Nothing was charged or taken from stock. Please try again.",
+  alreadySaved: "This order was already saved.",
+  detailRecordedBy: "Recorded by the store owner",
+  detailPaymentReference: "Payment reference",
+  detailNote: "Note",
+  detailAmountReceived: "Amount received",
+  dispatchGroup: "Recorded by owner",
+  deliveryFeePaid: (fee: string) => `${fee} paid`,
+  deliveryNoFee: "No delivery fee",
+  deliveryCollected: "The customer collected this order. Nothing to send.",
+  deliveryRider: "Send this order with your rider.",
+  deliveryCourier: "Send this order with your courier.",
+  emailCollected: "You collected your order in person.",
+  emailArranged: "We’ll deliver your order as arranged with you.",
+  amountMismatch: (amountNgn: number, totalNgn: number) =>
+    `The amount received (${formatPrice(amountNgn)}) does not match the order total (${formatPrice(totalNgn)}). Check the items, delivery fee or discount.`,
+} as const
+
+/** The mismatch message when the amount received is not exactly the order total, else null. */
+export function checkAmountReceived(total: number, amount: number): string | null {
+  return amount === total ? null : OFFLINE_ORDER_MESSAGES.amountMismatch(amount, total)
+}

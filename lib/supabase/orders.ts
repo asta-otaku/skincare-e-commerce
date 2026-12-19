@@ -12,6 +12,7 @@ import {
   type PaymentMethod,
   type ShippingAddress,
 } from "@/lib/orders"
+import { ORDER_SOURCES, type OrderSource } from "@/lib/offline-order"
 
 export type CheckoutItem = {
   productId: string
@@ -93,6 +94,11 @@ export function rowToOrder(row: any): Order {
           : "pending") as PaymentStatus,
     paymentMethod: (row.payment_method ?? "card") as PaymentMethod,
     notes: row.notes ?? undefined,
+    source: ORDER_SOURCES.includes(row.source) ? (row.source as OrderSource) : "checkout",
+    offlinePayment:
+      row.offline_payment && typeof row.offline_payment === "object"
+        ? (row.offline_payment as Order["offlinePayment"])
+        : undefined,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -259,6 +265,16 @@ export async function getOrderByReference(reference: string): Promise<Order | nu
 
   await claimGuestOrdersForSession(customerClient)
   return fetchOrderByRef(customerClient, reference)
+}
+
+/** The owner's private note on an order (admin session only; RLS gives anyone else nothing). */
+export async function getOrderAdminNote(reference: string): Promise<string | null> {
+  const client = createAdminBrowserClient()
+  if (!client) return null
+  const { data: order } = await client.from("orders").select("id").eq("reference", reference).maybeSingle()
+  if (!order) return null
+  const { data } = await client.from("order_admin_notes").select("note").eq("order_id", order.id).maybeSingle()
+  return data?.note ? String(data.note) : null
 }
 
 async function fetchOrderByRef(

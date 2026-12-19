@@ -11,6 +11,11 @@ import { cn } from "@/lib/utils"
 import { useCart } from "@/components/cart-provider"
 import { OrderItemThumb } from "@/components/order-item-thumb"
 import { DELIVERY_LINE_LABEL } from "@/lib/storefront-copy"
+import {
+  OFFLINE_DELIVERY_METHODS,
+  OFFLINE_DELIVERY_PROVIDER,
+  OFFLINE_ORDER_MESSAGES,
+} from "@/lib/offline-order"
 
 export default function AccountOrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
@@ -76,6 +81,11 @@ export default function AccountOrderDetailPage({ params }: { params: Promise<{ i
 
   const status = ORDER_STATUS_META[order.status]
   const unpaid = order.paymentStatus === "pending"
+  const delivery = order.shippingAddress.delivery
+  const offlineMethod =
+    delivery?.provider === OFFLINE_DELIVERY_PROVIDER
+      ? OFFLINE_DELIVERY_METHODS.find(m => m.value === delivery.method)
+      : undefined
 
   return (
     <div className="space-y-6">
@@ -202,6 +212,17 @@ export default function AccountOrderDetailPage({ params }: { params: Promise<{ i
         </div>
       )}
 
+      {offlineMethod && (
+        <div className="border border-border p-5 space-y-1 max-w-sm ml-auto">
+          <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">{offlineMethod.label}</p>
+          <p className="text-xs font-light text-muted-foreground">
+            {offlineMethod.value === "pickup"
+              ? OFFLINE_ORDER_MESSAGES.emailCollected
+              : OFFLINE_ORDER_MESSAGES.emailArranged}
+          </p>
+        </div>
+      )}
+
       {order.shippingAddress.delivery?.provider === "manual" && (
         <div className="border border-border p-5 max-w-sm ml-auto">
           <p className="text-xs font-light text-muted-foreground">
@@ -220,7 +241,9 @@ export default function AccountOrderDetailPage({ params }: { params: Promise<{ i
           {/* Delivery is quoted and paid after the order; older orders may carry a fee. */}
           <span>{order.shippingCost > 0
               ? formatPrice(order.shippingCost)
-              : order.shippingAddress.delivery?.free ||
+              : offlineMethod
+                ? offlineMethod.label
+                : order.shippingAddress.delivery?.free ||
                   (order.shippingAddress.delivery && order.shippingAddress.delivery.provider !== "manual")
                 ? "Free"
                 : DELIVERY_LINE_LABEL}</span>

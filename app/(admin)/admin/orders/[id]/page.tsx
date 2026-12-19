@@ -13,7 +13,8 @@ import {
   type Order,
   type OrderStatus,
 } from "@/lib/orders"
-import { getOrderByReference } from "@/lib/supabase/orders"
+import { getOrderAdminNote, getOrderByReference } from "@/lib/supabase/orders"
+import { OFFLINE_ORDER_MESSAGES } from "@/lib/offline-order"
 import { OrderItemThumb } from "@/components/order-item-thumb"
 import { allowedStatusTargets, requestStatusChange } from "@/components/admin-order-status"
 import { cn } from "@/lib/utils"
@@ -43,6 +44,7 @@ const STATUS_TIMELINE: { status: OrderStatus; label: string; icon: React.Element
 export default function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
   const [order, setOrder] = useState<Order | null>(null)
+  const [adminNote, setAdminNote] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [statusOpen, setStatusOpen] = useState(false)
   const [copiedRef, setCopiedRef] = useState(false)
@@ -55,6 +57,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     getOrderByReference(id).then(o => {
       setOrder(o)
       setLoading(false)
+      if (o?.source === "admin") getOrderAdminNote(o.reference).then(setAdminNote)
     })
   }, [id])
 
@@ -247,7 +250,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
             </ul>
             <div className="border-t border-border px-6 py-4 space-y-1.5">
               <Row label="Subtotal" value={formatCurrency(order.subtotal)} />
-              <Row label="Delivery" value={order.shippingCost === 0 ? "Not charged at checkout" : formatCurrency(order.shippingCost)} />
+              <Row label="Delivery" value={order.shippingCost === 0 ? (order.source === "admin" ? OFFLINE_ORDER_MESSAGES.deliveryNoFee : "Not charged at checkout") : formatCurrency(order.shippingCost)} />
               {order.tax > 0 && <Row label="VAT" value={formatCurrency(order.tax)} />}
               <Row label="Total" value={formatCurrency(order.total)} bold />
             </div>
@@ -300,6 +303,26 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
             <p className="text-xs font-light text-muted-foreground">
               {PAYMENT_METHOD_LABELS[order.paymentMethod] ?? order.paymentMethod}
             </p>
+            {order.source === "admin" && (
+              <div className="space-y-1 pt-1 text-xs font-light text-muted-foreground">
+                <p>{OFFLINE_ORDER_MESSAGES.detailRecordedBy}</p>
+                {order.offlinePayment && (
+                  <p>
+                    {OFFLINE_ORDER_MESSAGES.detailAmountReceived}: {formatCurrency(order.offlinePayment.amountNgn)}
+                  </p>
+                )}
+                {order.offlinePayment?.reference && (
+                  <p>
+                    {OFFLINE_ORDER_MESSAGES.detailPaymentReference}: {order.offlinePayment.reference}
+                  </p>
+                )}
+                {adminNote && (
+                  <p>
+                    {OFFLINE_ORDER_MESSAGES.detailNote}: {adminNote}
+                  </p>
+                )}
+              </div>
+            )}
             <button
               type="button"
               onClick={copyRef}

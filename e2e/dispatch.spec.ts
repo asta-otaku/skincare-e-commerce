@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test"
 import { DISPATCH_COLUMNS, csvCell, dispatchCsv, dispatchGroup, sortForDispatch } from "../lib/dispatch"
 import type { DeliveryInfo, Order } from "../lib/orders"
+import { OFFLINE_DELIVERY_METHODS, OFFLINE_DELIVERY_PROVIDER, OFFLINE_ORDER_MESSAGES } from "../lib/offline-order"
 
 /** Dispatch sheet (lib/dispatch.ts): pure, no browser. Synthetic orders only. */
 
@@ -48,6 +49,18 @@ test("groups orders the way they leave the shop", () => {
   expect(dispatchGroup(order({ provider: "gig", zone: "gig", fallback: true }))).toBe("GIG (fallback price)")
   expect(dispatchGroup(order({ provider: "manual", zone: "manual", reason: "oyo_outside_ibadan" }))).toBe("Arrange delivery")
   expect(dispatchGroup(order(undefined))).toBe("Other")
+})
+
+test("an order the owner recorded has its own group and shows its delivery method", () => {
+  const recorded = order({ provider: OFFLINE_DELIVERY_PROVIDER, method: "rider", feeNgn: 2000, needsQuote: false })
+  const group = dispatchGroup(recorded)
+  expect(group).toBe(OFFLINE_ORDER_MESSAGES.dispatchGroup)
+  expect(group).toBe("Recorded by owner")
+  const rows = dispatchCsv([recorded]).slice(1).trimEnd().split("\r\n")
+  const cols = rows[1].split(",")
+  expect(cols[DISPATCH_COLUMNS.indexOf("Group")]).toBe(group)
+  const label = OFFLINE_DELIVERY_METHODS.find(m => m.value === "rider")!.label
+  expect(cols[DISPATCH_COLUMNS.indexOf("Delivery option")]).toBe(label)
 })
 
 test("sorts by group, then route (LGA, state, area/terminal), then oldest first", () => {

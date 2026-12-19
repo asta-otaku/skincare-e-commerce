@@ -4,6 +4,11 @@ import { useState } from "react"
 import { Truck, PackageCheck, Copy, Check, RefreshCw, X, Mail } from "lucide-react"
 import type { Order } from "@/lib/orders"
 import { useAdminAuth } from "@/components/admin-auth-provider"
+import {
+  OFFLINE_DELIVERY_METHODS,
+  OFFLINE_DELIVERY_PROVIDER,
+  OFFLINE_ORDER_MESSAGES,
+} from "@/lib/offline-order"
 
 function formatCurrency(n: number) {
   return new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", minimumFractionDigits: 0 }).format(n)
@@ -52,6 +57,25 @@ export function AdminGigDelivery({ order, onChanged }: { order: Order; onChanged
 
   // Nothing to show for legacy orders without a delivery snapshot.
   if (!delivery) return null
+
+  // Orders the owner recorded: no booking, no fee request, only how it leaves the shop.
+  if (delivery.provider === OFFLINE_DELIVERY_PROVIDER) {
+    const M = OFFLINE_ORDER_MESSAGES
+    const method = OFFLINE_DELIVERY_METHODS.find(m => m.value === delivery.method)
+    const fee = order.shippingCost > 0 ? M.deliveryFeePaid(formatCurrency(order.shippingCost)) : M.deliveryNoFee
+    const instruction =
+      delivery.method === "pickup" ? M.deliveryCollected : delivery.method === "rider" ? M.deliveryRider : M.deliveryCourier
+    return (
+      <div className="border border-border p-5 space-y-2">
+        <h2 className="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.15em]">
+          <Truck className="size-3.5" /> Delivery
+        </h2>
+        <p className="text-sm font-light text-muted-foreground">
+          {method?.label ?? delivery.method}: {fee}. {instruction}
+        </p>
+      </div>
+    )
+  }
 
   // Non-GIG zones: no GIG booking. Rider/flat (Ibadan) is prepaid; manual zones need follow-up.
   // GIG fallback orders have no terminal yet: the owner books those in her GIG account.

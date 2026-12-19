@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test"
+import { OFFLINE_ORDER_MESSAGES, checkAmountReceived } from "../../lib/offline-order"
 
 /**
  * Admin flows in local mock mode (mock `next dev`; the admin session lives in localStorage).
@@ -182,5 +183,65 @@ test.describe("admin (mock mode)", () => {
     const url = new URL(page.url())
     expect(url.searchParams.get("status")).toBe("published")
     expect(url.searchParams.get("q")).toBe("a")
+  })
+
+  // Mock mode has no admin session on the server, so the route is stubbed; the real refusals
+  // (owner only, amount, stock) are checked by hand on staging.
+  test("New order: needs a payment method, and shows the mismatch when the amount differs from the total", async ({ page }) => {
+    await signInAs(page, "admin")
+    let saves = 0
+    await page.route("**/api/admin/orders/create", async route => {
+      const body = route.request().postDataJSON()
+      if (!body.preview) {
+        saves++
+        return route.fulfill({ status: 500, json: { error: "not expected" } })
+      }
+      const line = body.items[0]
+      await route.fulfill({
+        json: {
+          lines: [{ productId: line.productId, name: "Niacinamide 10% + Zinc 1%", price: 3800, quantity: line.quantity }],
+          subtotal: 3800 * line.quantity,
+          deliveryFee: body.delivery.feeNgn,
+          discount: 0,
+          total: 3800 * line.quantity + body.delivery.feeNgn,
+        },
+      })
+    })
+
+    await page.goto("/admin/orders")
+    await page.getByRole("link", { name: OFFLINE_ORDER_MESSAGES.newOrderButton }).click()
+    await expect(page.getByRole("heading", { level: 1, name: OFFLINE_ORDER_MESSAGES.pageTitle })).toBeVisible({ timeout: 60_000 })
+
+    await page.getByLabel(OFFLINE_ORDER_MESSAGES.searchProducts).fill("Niacinamide")
+    await page.getByRole("button", { name: `${OFFLINE_ORDER_MESSAGES.add} Niacinamide 10% + Zinc 1%` }).click()
+    await expect(page.getByTestId("order-total")).toContainText("3,800")
+
+    await page.getByLabel(OFFLINE_ORDER_MESSAGES.firstName).fill("Test")
+    await page.getByLabel(OFFLINE_ORDER_MESSAGES.lastName).fill("Customer")
+    await page.getByLabel(OFFLINE_ORDER_MESSAGES.email).fill("customer@example.test")
+    await page.getByLabel(OFFLINE_ORDER_MESSAGES.phone).fill("08000000000")
+    await page.getByLabel(OFFLINE_ORDER_MESSAGES.amountReceived).fill("3800")
+
+    const save = page.getByRole("button", { name: OFFLINE_ORDER_MESSAGES.save })
+    await save.click()
+    await expect(page.getByRole("alert").filter({ hasText: OFFLINE_ORDER_MESSAGES.noMethod })).toBeVisible()
+
+    await page.locator("label", { hasText: "Bank Transfer" }).click()
+    await expect(page.getByRole("alert").filter({ hasText: OFFLINE_ORDER_MESSAGES.noMethod })).toHaveCount(0)
+
+    await page.getByLabel(OFFLINE_ORDER_MESSAGES.amountReceived).fill("3000")
+    const mismatch = checkAmountReceived(3800, 3000)!
+    await expect(page.getByRole("alert").filter({ hasText: "does not match the order total" })).toHaveText(mismatch)
+    await save.click()
+    await expect(page.getByRole("alert").filter({ hasText: "does not match the order total" })).toHaveCount(1)
+    expect(saves).toBe(0)
+  })
+
+  test("a sub admin sees no New order link", async ({ page }) => {
+    await signInAs(page, "sub_admin")
+    await page.goto("/admin/orders")
+    await expect(page.getByRole("heading", { level: 1, name: "Orders" })).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByTestId("sub-admin-orders-note")).toBeVisible()
+    await expect(page.getByRole("link", { name: OFFLINE_ORDER_MESSAGES.newOrderButton })).toHaveCount(0)
   })
 })

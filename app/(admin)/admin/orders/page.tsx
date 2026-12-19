@@ -6,7 +6,7 @@ import Link from "next/link"
 import {
   Search, TrendingUp, ShoppingBag,
   Clock, CheckCircle2, XCircle, ArrowUpRight, ArrowUpDown,
-  ChevronDown, Download, RefreshCw,
+  ChevronDown, Download, Plus, RefreshCw,
 } from "lucide-react"
 import {
   ORDER_STATUS_META,
@@ -16,6 +16,7 @@ import {
   type OrderStatus,
 } from "@/lib/orders"
 import { getAdminOrdersPage } from "@/lib/supabase/orders"
+import { OFFLINE_ORDER_MESSAGES } from "@/lib/offline-order"
 import { useAdminAuth } from "@/components/admin-auth-provider"
 import { SUB_ADMIN_ORDERS_NOTE, SUB_ADMIN_ORDER_WINDOW_DAYS, subAdminWindowStart } from "@/lib/order-window"
 import { OrderItemThumb } from "@/components/order-item-thumb"
@@ -240,6 +241,14 @@ export default function AdminOrdersPage() {
           >
             <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
           </button>
+          {session?.role === "admin" && (
+            <Link
+              href="/admin/orders/new"
+              className="flex items-center gap-2 border border-foreground bg-foreground px-4 py-2 text-xs font-light uppercase tracking-[0.15em] text-background transition-colors hover:bg-foreground/90"
+            >
+              <Plus className="size-3.5" /> {OFFLINE_ORDER_MESSAGES.newOrderButton}
+            </Link>
+          )}
           {!limited && (
             <button
               type="button"

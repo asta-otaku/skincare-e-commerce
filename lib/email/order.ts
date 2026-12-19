@@ -2,6 +2,7 @@ import { createAdminClient } from "@/lib/supabase/admin"
 import { sendOrderConfirmation } from "@/lib/email/send"
 import { rowToOrder } from "@/lib/supabase/orders"
 import { DELIVERY_TIMES } from "@/lib/delivery/settings"
+import { OFFLINE_DELIVERY_PROVIDER, OFFLINE_ORDER_MESSAGES } from "@/lib/offline-order"
 
 /** Send confirmation only when payment was newly completed (not "Already paid"). */
 export async function sendOrderConfirmationIfNew(
@@ -52,6 +53,9 @@ export async function sendOrderConfirmationIfNew(
       deliveryLine = "Your order qualifies for free delivery. Our team will be in touch to arrange it."
     } else if (d?.provider === "flat") {
       deliveryLine = "Your order will be delivered within Ibadan."
+    } else if (d?.provider === OFFLINE_DELIVERY_PROVIDER) {
+      deliveryLine =
+        d.method === "pickup" ? OFFLINE_ORDER_MESSAGES.emailCollected : OFFLINE_ORDER_MESSAGES.emailArranged
     }
 
     await sendOrderConfirmation({
