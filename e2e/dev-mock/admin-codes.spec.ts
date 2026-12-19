@@ -30,8 +30,11 @@ const row = (over: Record<string, unknown>) => ({
 test.describe("admin codes (mock mode)", () => {
   test("without a database the page says so instead of failing", async ({ page }) => {
     await signInAs(page, "admin")
+    // The dev server compiles the route on first use, so wait for its real answer.
+    const answer = page.waitForResponse(r => r.url().endsWith("/api/admin/codes"), { timeout: 60_000 })
     await page.goto("/admin/codes")
     await expect(page.getByRole("heading", { level: 1, name: M.pageTitle })).toBeVisible({ timeout: 60_000 })
+    expect((await answer).status()).toBe(503)
     await expect(page.getByRole("status").filter({ hasText: M.unavailable })).toBeVisible()
     await expect(page.getByRole("button", { name: M.makeCode })).toHaveCount(0)
   })

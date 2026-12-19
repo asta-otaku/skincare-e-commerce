@@ -11,8 +11,8 @@ import { Tag } from "lucide-react"
 
 const SORT_OPTIONS = [
   { label: "Best Discount", value: "discount" },
-  { label: "Price: Low–High", value: "price-asc" },
-  { label: "Price: High–Low", value: "price-desc" },
+  { label: "Price: Low to High", value: "price-asc" },
+  { label: "Price: High to Low", value: "price-desc" },
   { label: "Best Rated", value: "rating" },
 ]
 

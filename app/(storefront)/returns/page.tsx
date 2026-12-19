@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/page-header"
 import { getWhatsAppDisplay, whatsAppHref } from "@/lib/whatsapp"
 
 export const metadata: Metadata = {
-  title: "Returns — HAYDA SKINCo.",
+  title: "Returns | HAYDA SKINCo.",
   description:
     "Start a return with HAYDA SKINCo. through the contact form or WhatsApp. Have your order reference ready.",
 }
@@ -64,8 +64,8 @@ export default function ReturnsPage() {
 
           <section className="space-y-3">
             <h2 className="font-serif text-xl font-medium text-foreground">Hours</h2>
-            <p>Mon – Sat, 9am – 6pm WAT</p>
-            <p>Sun, 12pm – 6pm WAT</p>
+            <p>Mon to Sat, 9am to 6pm WAT</p>
+            <p>Sun, 12pm to 6pm WAT</p>
           </section>
         </div>
 

@@ -13,23 +13,26 @@ export type CampaignRow = {
   status: "draft" | "sending" | "sent"
   sent_count: number
   failed_count: number
-  /** Part of failed_count: addresses that unsubscribed after the send started. */
-  skipped_count: number
+  /** Part of failed_count: addresses that unsubscribed after the send started. Null when it could not be read. */
+  skipped_count: number | null
   created_at: string
   sent_at: string | null
 }
 
-/** How many addresses a campaign skipped because they unsubscribed after it started. Read from the owner's rows. */
-export async function countSkipped(campaignId: string): Promise<number> {
+/** How many addresses a campaign skipped because they unsubscribed after it started; null when it can't be read. */
+export async function countSkipped(campaignId: string): Promise<number | null> {
   const supabase = createAdminBrowserClient()
-  if (!supabase) return 0
+  if (!supabase) return null
   const { count, error } = await supabase
     .from("newsletter_sends")
     .select("email", { count: "exact", head: true })
     .eq("campaign_id", campaignId)
     .eq("status", "failed")
     .eq("error", SKIPPED_UNSUBSCRIBED_ERROR)
-  if (error) console.error("[newsletter] skipped count:", error.message)
+  if (error) {
+    console.error("[newsletter] skipped count:", error.message)
+    return null
+  }
   return count ?? 0
 }
 

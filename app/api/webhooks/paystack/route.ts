@@ -6,9 +6,9 @@ import {
   verifyTransaction,
   type PaystackTransaction,
 } from "@/lib/paystack"
-import { fulfillPaidOrder } from "@/lib/supabase/orders"
+import { fulfillPaidOrder, fulfilAction } from "@/lib/supabase/orders"
 import { sendOrderConfirmationIfNew } from "@/lib/email/order"
-import { hasTrustedOfflineRecord } from "@/lib/offline-order"
+import { offlineRecordNotice } from "@/lib/offline-order"
 import { revalidateStockForOrder } from "@/lib/stock-revalidate"
 import { confirmDeliveryFeePayment, isFeePaymentReference } from "@/lib/delivery-fee"
 import { sendDeliveryFeePaidNotify, sendDoublePaymentNotify } from "@/lib/email/send"
@@ -114,7 +114,7 @@ export async function POST(request: Request) {
     if (!result.ok) {
       console.error("[webhook] fulfill:", result.message)
       // The call failed: answer with an error so Paystack retries. A refusal the RPC returned is final.
-      if (result.transient) return NextResponse.json({ error: "Fulfil failed" }, { status: 500 })
+      if (fulfilAction(result) === "retry") return NextResponse.json({ error: "Fulfil failed" }, { status: 500 })
     } else {
       after(() => sendOrderConfirmationIfNew(reference, result.message))
       after(() => revalidateStockForOrder(db, reference))
@@ -147,23 +147,16 @@ export async function POST(request: Request) {
  * that updates the row sends the email, inside this request. If sending fails the flag is cleared and
  * this returns false, so the webhook answers with an error and Paystack retries. The order is not changed.
  */
-/** How long an unsettled owner record is treated as a request still running (matches the mark-paid takeover). */
-const UNSETTLED_RECORD_WAIT_MS = 5 * 60 * 1000
-
 async function notifyPaidTwice(
   db: NonNullable<ReturnType<typeof createAdminClient>>,
   order: { id: unknown; reference: unknown; offline_payment: unknown; source?: unknown },
   paystackReference: string,
   verified?: PaystackTransaction,
 ): Promise<boolean> {
-  const offline = order.offline_payment as Record<string, unknown> | null
-  if (!offline || typeof offline !== "object" || offline.doublePaidNotifiedAt) return true
-  // A record counts once settled (or the owner created the order), not while its request runs.
-  if (!hasTrustedOfflineRecord(order.source, offline)) {
-    // A fresh unsettled record may belong to a request that is about to settle it: ask Paystack to retry.
-    const recordedAt = typeof offline.recordedAt === "string" ? Date.parse(offline.recordedAt) : NaN
-    return !(Number.isFinite(recordedAt) && Date.now() - recordedAt < UNSETTLED_RECORD_WAIT_MS)
-  }
+  const offline = order.offline_payment as Record<string, unknown>
+  const notice = offlineRecordNotice(order.source, offline, Date.now())
+  if (notice === "ignore") return true
+  if (notice === "retry") return false
 
   try {
     const tx = verified ?? (await verifyTransaction(paystackReference))

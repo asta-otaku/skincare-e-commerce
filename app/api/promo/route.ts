@@ -85,12 +85,16 @@ export async function POST(request: Request) {
       const customer = await createClient("customer")
       const user = customer ? (await customer.auth.getUser()).data.user : null
       if (!user) return invalid("Sign in to use this rewards code.")
-      const { data: redemption } = await db
+      const { data: redemption, error: redemptionError } = await db
         .from("reward_redemptions")
         .select("id")
         .eq("promo_code", code)
         .eq("user_id", user.id)
         .maybeSingle()
+      if (redemptionError) {
+        console.error("[promo] redemption lookup:", redemptionError.message)
+        return invalid("Could not validate promo.", 500)
+      }
       if (!redemption) return invalid()
     }
 

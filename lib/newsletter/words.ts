@@ -60,6 +60,7 @@ export const ADMIN_WORDS = {
   busy: "This batch is already being sent by another request. Wait a moment, then press Resume.",
   failed: (n: number) => `${n.toLocaleString("en-NG")} could not be sent`,
   skipped: (n: number) => `${n.toLocaleString("en-NG")} skipped: unsubscribed`,
+  counting: "Counting subscribers…",
   countFailed: "Could not count subscribers. Reload to try again.",
   sendUncounted: "Send",
   nothingToSend: "Nothing to send: there are no active subscribers.",

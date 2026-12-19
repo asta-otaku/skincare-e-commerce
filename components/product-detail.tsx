@@ -109,7 +109,7 @@ export function ProductDetail({ product, hideBenefits = false }: { product: Prod
       skuPrice,
       variantLabel: variant?.label,
       price: basePrice,
-      name: variant ? `${product.name} — ${variant.label}` : product.name,
+      name: variant ? `${product.name} (${variant.label})` : product.name,
     }
     addItem(item, qty)
     flyToBag(galleryRef.current)
@@ -192,7 +192,7 @@ export function ProductDetail({ product, hideBenefits = false }: { product: Prod
           </p>
           <h1 className="mt-3 text-balance font-serif text-[clamp(2rem,1.6rem+1.5vw,3rem)] font-normal leading-[1.06] tracking-[-0.01em] text-navy-deep">
             {product.name}
-            {displaySize ? <span className="text-muted-foreground"> — {displaySize}</span> : null}
+            {displaySize ? <span className="text-muted-foreground">, {displaySize}</span> : null}
           </h1>
 
           {product.reviewCount > 0 && (

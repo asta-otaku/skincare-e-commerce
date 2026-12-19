@@ -53,7 +53,8 @@ const errorText = (data: Record<string, unknown>, fallback: string) =>
 export default function AdminNewsletterPage() {
   const [campaigns, setCampaigns] = useState<CampaignRow[]>([])
   const [loading, setLoading] = useState(true)
-  const [active, setActive] = useState<number | null>(null)
+  // undefined: still counting; null: the count failed.
+  const [active, setActive] = useState<number | null | undefined>(undefined)
   const [editing, setEditing] = useState<CampaignRow | "new" | null>(null)
 
   const [reload, setReload] = useState(0)
@@ -129,8 +130,8 @@ export default function AdminNewsletterPage() {
                     <span className="mt-1 block text-xs font-light text-muted-foreground">
                       {c.status === "sent" && c.sent_at ? formatDate(c.sent_at) : formatDate(c.created_at)}
                       {c.status === "sent" && ` · ${ADMIN_WORDS.sent(c.sent_count)}`}
-                      {c.failed_count > c.skipped_count && ` · ${ADMIN_WORDS.failed(c.failed_count - c.skipped_count)}`}
-                      {c.skipped_count > 0 && ` · ${ADMIN_WORDS.skipped(c.skipped_count)}`}
+                      {c.failed_count > (c.skipped_count ?? 0) && ` · ${ADMIN_WORDS.failed(c.failed_count - (c.skipped_count ?? 0))}`}
+                      {(c.skipped_count ?? 0) > 0 && ` · ${ADMIN_WORDS.skipped(c.skipped_count ?? 0)}`}
                     </span>
                   </span>
                   <span className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">{ADMIN_WORDS.status[c.status]}</span>
@@ -150,7 +151,7 @@ function Composer({
   onClose,
 }: {
   campaign: CampaignRow | null
-  active: number | null
+  active: number | null | undefined
   onClose: () => void
 }) {
   const [id, setId] = useState<string | null>(campaign?.id ?? null)
@@ -165,8 +166,9 @@ function Composer({
       ? { status: "sent", sent: campaign.sent_count, failed: campaign.failed_count, remaining: 0 }
       : null,
   )
-  // Part of progress.failed: addresses that unsubscribed after the send started.
-  const [skipped, setSkipped] = useState(campaign?.skipped_count ?? 0)
+  // Part of progress.failed: addresses that unsubscribed after the send started (null: not known, so no split).
+  const [skippedCount, setSkipped] = useState<number | null>(campaign ? campaign.skipped_count : 0)
+  const skipped = skippedCount ?? 0
   const [notice, setNotice] = useState<Notice | null>(null)
   const [busy, setBusy] = useState<"save" | "test" | "upload" | null>(null)
   const [sending, setSending] = useState(false)
@@ -224,6 +226,7 @@ function Composer({
   }
 
   async function askToSend() {
+    if (active === undefined) return
     if (active === null) {
       setNotice({ kind: "error", text: ADMIN_WORDS.countFailed })
       return
@@ -402,12 +405,17 @@ function Composer({
               <button
                 type="button"
                 onClick={() => void askToSend()}
-                disabled={busy !== null || sending || active === null}
+                disabled={busy !== null || sending || typeof active !== "number"}
                 className={primaryClass}
               >
-                {active === null ? ADMIN_WORDS.sendUncounted : ADMIN_WORDS.send(active)}
+                {typeof active !== "number" ? ADMIN_WORDS.sendUncounted : ADMIN_WORDS.send(active)}
               </button>
             </div>
+          )}
+          {!locked && active === undefined && (
+            <p role="status" className="text-sm text-muted-foreground">
+              {ADMIN_WORDS.counting}
+            </p>
           )}
           {!locked && active === null && (
             <p role="alert" className="border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
@@ -415,7 +423,7 @@ function Composer({
             </p>
           )}
 
-          {confirming && active !== null && (
+          {confirming && typeof active === "number" && (
             <div role="dialog" aria-modal="false" aria-label={ADMIN_WORDS.confirm(active)} className="space-y-3 border border-foreground p-4">
               <label className="flex flex-col gap-2 text-sm">
                 <span>{ADMIN_WORDS.confirm(active)}</span>

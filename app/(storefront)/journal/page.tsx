@@ -6,9 +6,9 @@ import { getPublishedJournals } from "@/lib/supabase/journals"
 import { ArrowRight, Clock } from "lucide-react"
 
 export const metadata: Metadata = {
-  title: "Journal — HAYDA SKINCo.",
+  title: "Journal | HAYDA SKINCo.",
   description:
-    "Skincare tips, ingredient deep-dives, and product guides from the HAYDA SKINCo. team — everything you need for a better routine.",
+    "Skincare tips, ingredient deep-dives, and product guides from the HAYDA SKINCo. team. Everything you need for a better routine.",
 }
 
 /** 1h ISR; admin saves refresh it on demand (app/actions/revalidate.ts). Short windows burn Vercel CPU. */

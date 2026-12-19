@@ -142,7 +142,7 @@ export function AdminJournalEditor({ journal }: { journal?: Journal }) {
 
   function renderPreview(md: string): string {
     if (!md.trim()) {
-      return '<p class="text-sm text-muted-foreground/50 italic">Nothing to preview yet — start writing above.</p>'
+      return '<p class="text-sm text-muted-foreground/50 italic">Nothing to preview yet. Start writing above.</p>'
     }
 
     const lines = md.split("\n")

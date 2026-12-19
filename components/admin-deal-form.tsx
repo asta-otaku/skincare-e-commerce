@@ -314,7 +314,7 @@ export function AdminDealForm({ deal }: { deal?: Deal }) {
               {isEdit ? "Edit Deal" : "New Deal"}
             </h1>
             <p className="text-xs font-light text-muted-foreground mt-0.5">
-              Bundle products with a combo discount — priced from your catalog
+              Bundle products with a combo discount, priced from your catalog
             </p>
           </div>
         </div>
@@ -422,7 +422,7 @@ export function AdminDealForm({ deal }: { deal?: Deal }) {
                           <option value="">Select variant…</option>
                           {product!.variants!.map(v => (
                             <option key={v.label} value={v.label}>
-                              {v.label} — ₦{v.price.toLocaleString()}
+                              {v.label}: ₦{v.price.toLocaleString()}
                             </option>
                           ))}
                         </select>
@@ -573,7 +573,7 @@ export function AdminDealForm({ deal }: { deal?: Deal }) {
             </div>
             <Field
               label="Discount (%)"
-              hint="0–100. Storefront shows list price struck through and the discounted price."
+              hint="0 to 100. Storefront shows list price struck through and the discounted price."
             >
               <input
                 type="number"

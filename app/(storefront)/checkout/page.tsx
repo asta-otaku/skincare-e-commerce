@@ -265,7 +265,7 @@ function toDeliveryOptions(data: {
   if (data.zone === "gig") {
     const terminals = (data.options ?? []).map((o) => ({
       id: o.id,
-      title: `GIG Terminal Pickup — ${o.serviceCentreName ?? "GIG"}`,
+      title: `GIG Terminal Pickup: ${o.serviceCentreName ?? "GIG"}`,
       detail: [o.address, DELIVERY_TIMES.otherStates].filter(Boolean).join(" · "),
       feeNgn: free ? 0 : Number(o.priceNgn) || 0,
       terminal: o.serviceCentreName ?? "GIG terminal",
@@ -1140,7 +1140,7 @@ export default function CheckoutPage() {
           line1: shipping.address.trim(),
           line2: shipping.apartment.trim() || null,
           city: shipping.city.trim(),
-          state: shipping.state.trim() || "—",
+          state: shipping.state.trim() || "Not given",
           postal_code: shipping.zip.trim() || null,
           country: shipping.country || "Nigeria",
           phone: shipping.phone.trim() || null,
@@ -1264,9 +1264,11 @@ export default function CheckoutPage() {
           A confirmation email has been sent to{" "}
           <span className="font-medium text-foreground">{shipping.email}</span>.
         </p>
-        <p className="mb-8 text-xs uppercase tracking-[0.16em] text-muted-foreground">
-          Order #{orderRef ?? "—"}
-        </p>
+        {orderRef && (
+          <p className="mb-8 text-xs uppercase tracking-[0.16em] text-muted-foreground">
+            Order #{orderRef}
+          </p>
+        )}
         <div className="flex flex-col gap-3 sm:flex-row">
           <Link href="/shop" className={buttonVariants({ variant: "outline" })}>
             Continue shopping
@@ -2097,7 +2099,7 @@ function ReviewStep({
             </NoteBox>
           ) : selectedOption && deliveryZone !== "manual" ? (
             <NoteBox className="mt-4">
-              <span className="font-medium">{selectedOption.title}</span> —{" "}
+              <span className="font-medium">{selectedOption.title}</span>:{" "}
               {deliveryFree ? "free delivery" : <Money amount={shippingCost} />}
               {selectedOption.detail && (
                 <>

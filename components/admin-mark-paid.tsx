@@ -64,6 +64,10 @@ export function AdminMarkPaid({
         setOpen(false)
         if (json.alreadyPaid) onChanged({ kind: "ok", message: M.alreadyPaid })
         else if (json.checkPaystack) onChanged({ kind: "error", message: M.checkPaystack })
+        else if (json.settledRecorded === false) onChanged({
+            kind: "error",
+            message: json.noteSaved === false ? `${M.markedPaidUnconfirmed} ${M.noteNotSaved(note)}` : M.markedPaidUnconfirmed,
+          })
         else if (json.noteSaved === false) onChanged({ kind: "error", message: M.noteNotSaved(note) })
         else onChanged({ kind: "ok", message: json.hasAccount === false ? M.markedPaidNoAccount : M.markedPaid })
       } else {

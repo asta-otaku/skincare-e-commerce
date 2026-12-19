@@ -25,7 +25,7 @@ export async function generateMetadata({ params }: { params: Promise<{ ingredien
   const label = slugToLabel(ingredient)
   if (!label) return {}
   return {
-    title: `${label} Products — HAYDA SKINCo.`,
+    title: `${label} Products | HAYDA SKINCo.`,
     description: `Shop skincare products with ${label}. Authenticated products from trusted brands, delivered across Nigeria.`,
   }
 }

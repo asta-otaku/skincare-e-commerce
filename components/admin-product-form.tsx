@@ -439,7 +439,7 @@ export function AdminProductForm({ product }: { product?: Product }) {
           </button>
           <span className="hidden text-border sm:inline">/</span>
           <h1 className="font-serif text-lg font-medium sm:text-xl truncate">
-            {isEdit ? `Edit — ${product.name}` : "Add Product"}
+            {isEdit ? `Edit: ${product.name}` : "Add Product"}
           </h1>
           {product?.archived && (
             <span className="border border-border px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
@@ -548,7 +548,7 @@ export function AdminProductForm({ product }: { product?: Product }) {
                       </select>
                       {brands.length === 0 && (
                         <p className="mt-1 text-[10px] font-light text-muted-foreground">
-                          No brands yet — add some under Admin → Brands.
+                          No brands yet. Add some under Admin → Brands.
                         </p>
                       )}
                     </Field>
@@ -563,7 +563,7 @@ export function AdminProductForm({ product }: { product?: Product }) {
                       className="input-field"
                     />
                   </Field>
-                  <Field label="Description" required hint="3–5 sentences explaining formulation, texture, and key effects">
+                  <Field label="Description" required hint="3 to 5 sentences explaining formulation, texture, and key effects">
                     <textarea
                       value={form.description}
                       onChange={e => setField("description", e.target.value)}
@@ -584,7 +584,7 @@ export function AdminProductForm({ product }: { product?: Product }) {
                     value={form.howToUse}
                     onChange={e => setField("howToUse", e.target.value)}
                     rows={4}
-                    placeholder="e.g. Apply 3–4 drops to clean, dry skin morning and evening. Follow with moisturiser and SPF in the AM. Start 2–3x per week and increase as tolerated."
+                    placeholder="e.g. Apply 3 to 4 drops to clean, dry skin morning and evening. Follow with moisturiser and SPF in the AM. Start 2 to 3x per week and increase as tolerated."
                     className="input-field resize-none"
                   />
                 </Field>
@@ -594,7 +594,7 @@ export function AdminProductForm({ product }: { product?: Product }) {
               <section className="border border-border p-6">
                 <h2 className="mb-5 text-xs font-medium uppercase tracking-[0.18em]">Benefits</h2>
                 <p className="mb-3 text-[11px] font-light text-muted-foreground">
-                  Listed as checkmarks on the storefront product page. Paste a paragraph of sentences — each full stop starts a new line.
+                  Listed as checkmarks on the storefront product page. Paste a paragraph of sentences. Each full stop starts a new line.
                 </p>
                 <div className="space-y-2">
                   {form.benefits.map((b, i) => (
@@ -630,7 +630,7 @@ export function AdminProductForm({ product }: { product?: Product }) {
               <section className="border border-border p-6">
                 <TagPicker
                   label="Key Ingredients"
-                  hint="Search catalog ingredients or add a custom one — new values are saved to Admin → Catalog Tags."
+                  hint="Search catalog ingredients or add a custom one. New values are saved to Admin → Catalog Tags."
                   options={ingredientOptions.length ? ingredientOptions : []}
                   value={form.ingredients}
                   onChange={ingredients => setForm(f => ({ ...f, ingredients }))}
@@ -741,7 +741,7 @@ export function AdminProductForm({ product }: { product?: Product }) {
                   <p className="text-xs font-light text-muted-foreground text-center">
                     Drop images here or <span className="text-foreground font-medium">click to browse</span>
                   </p>
-                  <p className="text-[10px] font-light text-muted-foreground">PNG, JPG, WebP — multiple allowed</p>
+                  <p className="text-[10px] font-light text-muted-foreground">PNG, JPG, WebP, multiple allowed</p>
                 </div>
 
                 <input
@@ -882,7 +882,7 @@ export function AdminProductForm({ product }: { product?: Product }) {
                       <div>
                         <p className="text-sm font-medium">Quantity promotions (volume discount)</p>
                         <p className="text-[11px] font-light text-muted-foreground">
-                          Optional absolute ₦ off base — e.g. buy 10+ save ₦500/unit, 50+ save ₦900/unit
+                          Optional absolute ₦ off base, e.g. buy 10+ save ₦500/unit, 50+ save ₦900/unit
                         </p>
                       </div>
                     </label>
@@ -1030,7 +1030,7 @@ export function AdminProductForm({ product }: { product?: Product }) {
                     />
                     {categoryTree.length === 0 && (
                       <p className="text-[10px] font-light text-muted-foreground">
-                        No categories yet — add some under Admin → Categories.
+                        No categories yet. Add some under Admin → Categories.
                       </p>
                     )}
                   </Field>

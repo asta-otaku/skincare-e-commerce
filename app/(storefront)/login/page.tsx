@@ -205,7 +205,7 @@ export default function LoginPage() {
                     Check your inbox for the confirmation link.
                   </p>
                   {resendSent ? (
-                    <p className="text-[11px] font-medium text-green-700">Confirmation email resent — check your inbox.</p>
+                    <p className="text-[11px] font-medium text-green-700">Confirmation email resent. Check your inbox.</p>
                   ) : (
                     <button
                       type="button"

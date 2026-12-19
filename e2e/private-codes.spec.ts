@@ -13,6 +13,7 @@ import {
   privateCodeDiscountLabel,
   privateCodeWords,
   statusEmailKind,
+  statusEmailPlan,
 } from "../lib/private-codes"
 import { directOrderSavedHtml, orderFulfilledHtml, orderShippedHtml } from "../lib/email/templates"
 import { OFFLINE_DELIVERY_PROVIDER } from "../lib/offline-order"
@@ -241,5 +242,18 @@ test.describe("emails for orders the customer pays for or collects", () => {
     const normal = orderFulfilledHtml({ name: "Test Customer", reference: "HAY-TEST-1", items })
     expect(normal).toContain("marked as delivered")
     expect(M.collectedSubject("HAY-TEST-1")).toBe("Order HAY-TEST-1 has been collected")
+  })
+
+  test("marking an order shipped or fulfilled sends the email its delivery calls for, or none", () => {
+    const pickup = { provider: OFFLINE_DELIVERY_PROVIDER, method: "pickup" } as const
+    for (const status of ["shipped", "fulfilled"]) {
+      expect(statusEmailPlan(status, pickup)).toBeNull()
+      expect(statusEmailPlan(status, COLLECT_DELIVERY)).toEqual({ email: status, collect: true })
+      expect(statusEmailPlan(status, { provider: "gig" })).toEqual({ email: status, collect: false })
+      expect(statusEmailPlan(status, { provider: OFFLINE_DELIVERY_PROVIDER, method: "rider" })).toEqual({ email: status, collect: false })
+    }
+    for (const status of ["pending", "processing", "cancelled", "refunded"]) {
+      expect(statusEmailPlan(status, { provider: "gig" })).toBeNull()
+    }
   })
 })

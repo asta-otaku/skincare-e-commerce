@@ -165,6 +165,19 @@ export function statusEmailKind(delivery: Pick<DeliveryInfo, "provider" | "metho
   return "normal"
 }
 
+/** The email a status change sends: null when none, else which one and whether it is the collect wording. */
+export type StatusEmailPlan = { email: "shipped" | "fulfilled"; collect: boolean } | null
+
+/** What marking an order `status` sends, from its delivery snapshot (see statusEmailKind). */
+export function statusEmailPlan(
+  status: string,
+  delivery: Pick<DeliveryInfo, "provider" | "method"> | null | undefined,
+): StatusEmailPlan {
+  if (status !== "shipped" && status !== "fulfilled") return null
+  const kind = statusEmailKind(delivery)
+  return kind === "none" ? null : { email: status, collect: kind === "collect" }
+}
+
 /** The one place emails are shaped: trimmed, lower case. Every write and every check goes through it. */
 export function normalizeEmail(email: unknown): string {
   return typeof email === "string" ? email.trim().toLowerCase() : ""

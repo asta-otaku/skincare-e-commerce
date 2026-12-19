@@ -397,6 +397,16 @@ export async function getMyOrders(): Promise<Order[]> {
 }
 
 /**
+ * What the Paystack webhook does with the answer of `fulfillPaidOrder`: "retry" (answer 500 so Paystack
+ * asks again: the call failed, which includes a stock shortfall the database raises as an error),
+ * "refused" (a refusal the database returned: final, answer 200) or "done".
+ */
+export function fulfilAction(result: { ok: boolean; transient?: boolean }): "done" | "retry" | "refused" {
+  if (result.ok) return "done"
+  return result.transient ? "retry" : "refused"
+}
+
+/**
  * Mark order paid + decrement stock + bump promo via security-definer RPC.
  * Requires a service-role client (migration 026 revoked anon/authenticated execute).
  * Stock is decremented only here (on successful payment), not at order create.

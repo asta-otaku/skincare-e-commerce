@@ -29,9 +29,9 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { id } = await params
   const product = await getProduct(id)
-  if (!product) return { title: "Product Not Found — HAYDA SKINCo." }
+  if (!product) return { title: "Product Not Found | HAYDA SKINCo." }
   return {
-    title: `${product.name} — HAYDA SKINCo.`,
+    title: `${product.name} | HAYDA SKINCo.`,
     description: product.description,
   }
 }

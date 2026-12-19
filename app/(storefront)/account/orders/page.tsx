@@ -117,7 +117,7 @@ export default function AccountOrdersPage() {
                     </span>
                     {unpaid && (
                       <span className="border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.1em] text-amber-800">
-                        Payment pending — open to confirm
+                        Payment pending: open to confirm
                       </span>
                     )}
                   </div>

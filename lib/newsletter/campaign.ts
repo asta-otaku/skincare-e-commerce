@@ -112,12 +112,22 @@ export async function countActiveSubscribers(db: SupabaseClient): Promise<number
 type SendResult = { email: string; ok: boolean; resend_id?: string; error?: string }
 
 /**
- * The answer when Resend gave none: the batch is held. Whether addresses remain beyond it decides the
- * advice, so the progress is read (when it can't be, the advice that is true either way is given).
+ * The answer when Resend gave none: the batch is held. "Resume carries on with the other addresses" is
+ * said only when the held batch is the only one "sending" and addresses remain beyond it (they can be
+ * claimed now). Any other held batch, or progress that can't be read, gets the advice that is true either way.
  */
 async function noAnswer(db: SupabaseClient, campaignId: string, heldCount: number): Promise<BatchResult> {
+  let othersRemain = false
   const progress = await getProgress(db, campaignId)
-  const othersRemain = progress !== null && progress.remaining > heldCount
+  if (progress && progress.remaining > heldCount) {
+    const { count, error } = await db
+      .from("newsletter_sends")
+      .select("email", { count: "exact", head: true })
+      .eq("campaign_id", campaignId)
+      .eq("status", "sending")
+    if (error) console.error("[newsletter] sending count:", error.message)
+    othersRemain = !error && count === heldCount
+  }
   return { ok: false, status: 502, message: ADMIN_WORDS.noAnswer(STALE_SENDING_MINUTES, othersRemain) }
 }
 

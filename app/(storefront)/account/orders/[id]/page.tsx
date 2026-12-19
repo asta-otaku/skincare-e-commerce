@@ -131,7 +131,7 @@ export default function AccountOrderDetailPage({ params }: { params: Promise<{ i
             disabled={confirming}
             className="bg-foreground px-6 py-2.5 text-xs font-medium uppercase tracking-[0.15em] text-background disabled:opacity-50"
           >
-            {confirming ? "Confirming…" : "I’ve paid — confirm order"}
+            {confirming ? "Confirming…" : "I’ve paid: confirm order"}
           </button>
           {confirmMsg && (
             <p className="text-xs font-light text-muted-foreground">{confirmMsg}</p>
@@ -203,7 +203,7 @@ export default function AccountOrderDetailPage({ params }: { params: Promise<{ i
           {order.shippingAddress.delivery.waybill ? (
             <p className="pt-1 text-xs font-light text-muted-foreground">
               Waybill: <span className="font-mono text-foreground">{order.shippingAddress.delivery.waybill}</span>
-              {" "}— track it on the GIG Logistics website.
+              . Track it on the GIG Logistics website.
             </p>
           ) : (
             <p className="pt-1 text-xs font-light text-muted-foreground">

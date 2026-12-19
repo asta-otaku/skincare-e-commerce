@@ -98,18 +98,18 @@ export function AdminGigDelivery({ order, onChanged }: { order: Order; onChanged
     const fee = delivery.free ? "Free delivery (sale)" : `${formatCurrency(order.shippingCost)} paid at checkout`
     const label =
       delivery.provider === "gig" && delivery.mode === "home"
-        ? `GIG home delivery to the customer’s address — ${fee}. Create the waybill (home delivery) in your GIG account.`
+        ? `GIG home delivery to the customer’s address: ${fee}. Create the waybill (home delivery) in your GIG account.`
         : delivery.provider === "gig"
-        ? `GIG delivery — ${fee}. GIG’s live rate was unavailable at checkout, so the fallback price applied. Confirm the nearest GIG terminal with the customer, then create the waybill in your GIG account.`
+        ? `GIG delivery: ${fee}. GIG’s live rate was unavailable at checkout, so the fallback price applied. Confirm the nearest GIG terminal with the customer, then create the waybill in your GIG account.`
         : delivery.provider === "rider"
-          ? `${delivery.label ?? "Ibadan delivery"} by your rider — ${fee}.${delivery.eta ? ` Promised: ${delivery.eta.toLowerCase()}.` : ""} Area: ${[delivery.area, delivery.lga].filter(Boolean).join(", ")}${delivery.areaListed === false ? " (not on the area list; check the address line)" : ""}.`
+          ? `${delivery.label ?? "Ibadan delivery"} by your rider: ${fee}.${delivery.eta ? ` Promised: ${delivery.eta.toLowerCase()}.` : ""} Area: ${[delivery.area, delivery.lga].filter(Boolean).join(", ")}${delivery.areaListed === false ? " (not on the area list; check the address line)" : ""}.`
           : delivery.provider === "flat"
-        ? `Ibadan flat delivery — ${formatCurrency(order.shippingCost)} paid at checkout. Fulfil via your Ibadan delivery process.`
+        ? `Ibadan flat delivery: ${formatCurrency(order.shippingCost)} paid at checkout. Fulfil via your Ibadan delivery process.`
         : delivery.zone === "oyo_manual" || delivery.reason === "oyo_outside_ibadan"
-          ? "Oyo State, outside Ibadan — no delivery fee charged. Contact the customer to arrange delivery."
+          ? "Oyo State, outside Ibadan. No delivery fee charged. Contact the customer to arrange delivery."
           : delivery.reason === "gig_unavailable"
-            ? "GIG couldn’t price this address at checkout — no delivery fee charged. Contact the customer to arrange delivery."
-            : "Delivery arranged after the order — no delivery fee charged. Contact the customer to arrange delivery."
+            ? "GIG couldn’t price this address at checkout. No delivery fee charged. Contact the customer to arrange delivery."
+            : "Delivery arranged after the order. No delivery fee charged. Contact the customer to arrange delivery."
     const manual = delivery.provider === "manual"
     const freeNote =
       manual && delivery.free
@@ -233,7 +233,7 @@ export function AdminGigDelivery({ order, onChanged }: { order: Order; onChanged
 
       <div className="space-y-1 text-xs font-light text-muted-foreground">
         <p className="text-sm font-medium text-foreground">
-          Terminal Pickup — {delivery.serviceCentreName ?? "GIG terminal"}
+          Terminal Pickup: {delivery.serviceCentreName ?? "GIG terminal"}
         </p>
         {delivery.address && <p>{delivery.address}</p>}
         {delivery.stationName && <p>Station: {delivery.stationName}</p>}
@@ -282,7 +282,7 @@ export function AdminGigDelivery({ order, onChanged }: { order: Order; onChanged
       ) : (
         <div className="space-y-2 border-t border-border pt-3">
           <p className="text-xs font-light text-muted-foreground">
-            Top up the GIG wallet first — booking debits it.
+            Top up the GIG wallet first. Booking debits it.
           </p>
           <button
             type="button"

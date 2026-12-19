@@ -147,20 +147,23 @@ test.describe("what the senders hand to Resend", () => {
 /** A database object with just the calls sendCampaignBatch makes. */
 function fakeDb(
   claimed: { email: string; unsubscribe_token: string | null; batch_key: string }[],
-  opts: { releaseFails?: boolean } = {},
+  opts: { releaseFails?: boolean; progress?: unknown; sending?: number } = {},
 ) {
   const rpc: { name: string; args: Record<string, unknown> }[] = []
   const db = {
-    from: () => ({
-      select: () => ({
-        eq: () => ({
-          maybeSingle: async () => ({
-            data: { id: "c1", subject: campaign.subject, preheader: campaign.preheader, content: campaign.content, status: "sending" },
-            error: null,
-          }),
-        }),
-      }),
-    }),
+    from: (table: string) =>
+      table === "newsletter_sends"
+        ? { select: () => ({ eq: () => ({ eq: async () => ({ count: opts.sending ?? 0, error: null }) }) }) }
+        : {
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({
+                  data: { id: "c1", subject: campaign.subject, preheader: campaign.preheader, content: campaign.content, status: "sending" },
+                  error: null,
+                }),
+              }),
+            }),
+          },
     rpc: async (name: string, args: Record<string, unknown>) => {
       rpc.push({ name, args })
       if (name === "newsletter_claim_batch") return { data: claimed, error: null }
@@ -169,6 +172,7 @@ function fakeDb(
         const sent = results.filter(r => r.ok).length
         return { data: { status: "sending", sent, failed: results.length - sent, remaining: 0 }, error: null }
       }
+      if (name === "newsletter_campaign_progress" && opts.progress) return { data: opts.progress, error: null }
       if (name === "newsletter_release_batch" && opts.releaseFails) return { data: null, error: { message: "synthetic" } }
       return { data: 1, error: null }
     },
@@ -237,6 +241,25 @@ test.describe("campaign batch sender", () => {
     const last = ADMIN_WORDS.noAnswer(10, false)
     expect(last).not.toContain("carries on")
     expect(last).toContain("Press Resume in about 10 minutes.")
+  })
+
+  test("no answer says Resume carries on only when the held batch is the only one in flight and others remain", async () => {
+    const answer = async (progress: unknown, sending: number) => {
+      const { db } = fakeDb(rows, { progress, sending })
+      let message = ""
+      await withStubbedFetch(() => Promise.reject(new Error("synthetic timeout")), async () => {
+        const result = await sendCampaignBatch(db, "c1", "")
+        if (!result.ok) message = result.message
+      })
+      return message
+    }
+    const progress = { status: "sending", sent: 0, failed: 0, remaining: 5 }
+    // Two held (this batch), five left to do: three can be claimed now.
+    expect(await answer(progress, 2)).toBe(ADMIN_WORDS.noAnswer(STALE_SENDING_MINUTES, true))
+    // Another batch is also held: the safer advice.
+    expect(await answer(progress, 4)).toBe(ADMIN_WORDS.noAnswer(STALE_SENDING_MINUTES, false))
+    // Nothing beyond the held batch.
+    expect(await answer({ ...progress, remaining: 2 }, 2)).toBe(ADMIN_WORDS.noAnswer(STALE_SENDING_MINUTES, false))
   })
 
   test("a refusal whose release fails says the batch is held, not that nothing was sent", async () => {

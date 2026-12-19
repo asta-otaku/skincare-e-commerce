@@ -198,7 +198,7 @@ export function ProductReviews({ productId }: { productId: string }) {
       <SectionHeading eyebrow="What customers say" title={<span id="reviews-title">Reviews</span>} className="mb-8" />
       <div className="mb-10 grid gap-8 md:grid-cols-[auto_1fr_auto] md:items-start md:gap-12">
         <div>
-          <p className="font-serif text-6xl leading-none text-navy-deep tabular-nums">{loading ? "—" : avgRating.toFixed(1)}</p>
+          <p className="font-serif text-6xl leading-none text-navy-deep tabular-nums">{loading ? "…" : avgRating.toFixed(1)}</p>
           <span className="mt-2 block"><Stars rating={avgRating} size="size-5" /></span>
           <p className="mt-2 text-sm text-muted-foreground" aria-live="polite">
             {loading ? "Loading reviews…" : `${reviews.length} review${reviews.length !== 1 ? "s" : ""}`}

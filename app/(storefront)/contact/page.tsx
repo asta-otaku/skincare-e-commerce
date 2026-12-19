@@ -8,7 +8,7 @@ import { SOCIAL_URLS } from "@/lib/storefront-copy"
 import { whatsAppHref } from "@/lib/whatsapp"
 
 export const metadata: Metadata = {
-  title: "Contact — HAYDA SKINCo.",
+  title: "Contact | HAYDA SKINCo.",
   description:
     "Reach HAYDA SKINCo. on WhatsApp or by email for product advice, order help, skincare consultations or wholesale. We reply within 24 hours.",
 }
@@ -75,7 +75,7 @@ export default function ContactPage() {
       <PageHeader
         eyebrow="Get in Touch"
         title="We're Here to Help"
-        description="Whether you need help choosing a product, tracking an order, or enquiring about wholesale — we're always within reach."
+        description="Whether you need help choosing a product, tracking an order, or enquiring about wholesale, we're always within reach."
       />
 
       <section className="mx-auto max-w-7xl px-5 py-16 md:py-20 lg:px-8">

@@ -4,8 +4,8 @@ import { Select } from "@/components/ui/field"
 
 export const SORT_OPTIONS = [
   { label: "Featured",     value: "featured" },
-  { label: "Price: Low–High", value: "price-asc" },
-  { label: "Price: High–Low", value: "price-desc" },
+  { label: "Price: Low to High", value: "price-asc" },
+  { label: "Price: High to Low", value: "price-desc" },
   { label: "Best Rated",   value: "rating" },
   { label: "Most Reviews", value: "reviews" },
 ]

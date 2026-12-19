@@ -8,7 +8,7 @@ import { formatPrice } from "@/lib/products"
 import { getWhatsAppDisplay, whatsAppHref } from "@/lib/whatsapp"
 
 export const metadata: Metadata = {
-  title: "FAQs — HAYDA SKINCo.",
+  title: "FAQs | HAYDA SKINCo.",
   description: "Quick answers about ordering, delivery, products and returns at HAYDA SKINCo.",
 }
 

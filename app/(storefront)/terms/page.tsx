@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import Link from "next/link"
 
 export const metadata: Metadata = {
-  title: "Terms of Use — HAYDA SKINCo.",
+  title: "Terms of Use | HAYDA SKINCo.",
   description: "Terms governing use of the HAYDA SKINCo. website and purchases.",
 }
 

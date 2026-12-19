@@ -15,7 +15,7 @@ import { PageHeader } from "@/components/page-header"
 import { whatsAppHref } from "@/lib/whatsapp"
 
 export const metadata: Metadata = {
-  title: "Our Story — HAYDA SKINCo.",
+  title: "Our Story | HAYDA SKINCo.",
   description:
     "HAYDA SKINCo. makes dermatologist-tested skincare accessible in Nigeria, with honest advice, its own natural body oils and prices that fit real life.",
 }

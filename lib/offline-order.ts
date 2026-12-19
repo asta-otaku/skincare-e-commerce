@@ -89,6 +89,8 @@ export const OFFLINE_ORDER_MESSAGES = {
   alreadyPaid: "This order is already paid.",
   orderChanged: "This order changed while you were on the page. Reload and try again.",
   cannotMarkPaid: "Only pending, unpaid orders can be marked as paid.",
+  recordUnconfirmed: "Unconfirmed: check this payment",
+  markedPaidUnconfirmed: "Marked as paid, but the record couldn’t be confirmed. Reload this order and check it.",
   paymentNotConfirmed:
     "Could not confirm whether the payment was recorded. Reload this order and check it before trying again.",
   noteNotSaved: (note: string) => `Payment recorded, but the note wasn’t saved. Your note: ${note}`,
@@ -125,6 +127,24 @@ export function canMarkPaid(order: { status: string; paymentStatus: string }): b
 export function hasTrustedOfflineRecord(source: unknown, record: unknown): boolean {
   if (source === "admin") return true
   return Boolean(record && typeof record === "object" && (record as { settledAt?: unknown }).settledAt)
+}
+
+/** How long an unsettled owner record is treated as a request still running (the same wait mark-paid uses before it takes a stamp over). */
+export const UNSETTLED_RECORD_WAIT_MS = 5 * 60 * 1000
+
+/**
+ * What the Paystack webhook does about the owner's payment record on a paid order: "notify" (tell the
+ * owner it was paid twice), "retry" (an unsettled record that may belong to a request still running:
+ * answer with an error so Paystack asks again) or "ignore" (no record, or the owner was already told).
+ * An unsettled record older than the wait is treated as a real payment record.
+ */
+export function offlineRecordNotice(source: unknown, record: unknown, nowMs: number): "notify" | "retry" | "ignore" {
+  if (!record || typeof record !== "object") return "ignore"
+  const r = record as { doublePaidNotifiedAt?: unknown; recordedAt?: unknown }
+  if (r.doublePaidNotifiedAt) return "ignore"
+  if (hasTrustedOfflineRecord(source, record)) return "notify"
+  const recordedAt = typeof r.recordedAt === "string" ? Date.parse(r.recordedAt) : NaN
+  return Number.isFinite(recordedAt) && nowMs - recordedAt < UNSETTLED_RECORD_WAIT_MS ? "retry" : "notify"
 }
 
 /**

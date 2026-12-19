@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import Link from "next/link"
 
 export const metadata: Metadata = {
-  title: "Privacy Policy — HAYDA SKINCo.",
+  title: "Privacy Policy | HAYDA SKINCo.",
   description: "How HAYDA SKINCo. collects, uses, and protects your personal information.",
 }
 
@@ -39,7 +39,7 @@ export default function PrivacyPage() {
           <h2 className="font-serif text-xl font-medium text-foreground">How we use it</h2>
           <p>
             We use your information to process orders, provide customer support, send transactional
-            emails (order updates), and — if you opt in — marketing emails. You can turn off marketing
+            emails (order updates), and, if you opt in, marketing emails. You can turn off marketing
             preferences in your account settings or unsubscribe from newsletter emails.
           </p>
         </section>

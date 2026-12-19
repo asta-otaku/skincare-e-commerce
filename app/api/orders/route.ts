@@ -97,6 +97,7 @@ const MAX_PROMO_CODES = 2
 
 const PROMO_STACKING_ERROR =
   "Only one promo code and one rewards code can be used per order. Remove the extra code and try again."
+const CODE_CHECK_FAILED = "We couldn’t check your code just now. Please try again."
 
 function isRewardCode(code: string) {
   return code.startsWith("RWD-")
@@ -502,7 +503,7 @@ export async function POST(request: Request) {
         discount += discountOf(privateRow)
         continue
       }
-      const { data: promo } = await supabase
+      const { data: promo, error: promoError } = await supabase
         .from("promo_codes")
         .select("*")
         .eq("code", code)
@@ -510,6 +511,11 @@ export async function POST(request: Request) {
         .is("assigned_email", null)
         .maybeSingle()
 
+      // A failed read must not drop a discount the customer was shown.
+      if (promoError) {
+        console.error("[orders] promo lookup:", promoError.message)
+        return jsonError(CODE_CHECK_FAILED, 503)
+      }
       if (!promo) continue
 
       const expired = promo.expires_at && new Date(promo.expires_at) < new Date()
@@ -520,12 +526,16 @@ export async function POST(request: Request) {
         if (!authUserId) {
           allowed = false
         } else {
-          const { data: redemption } = await supabase
+          const { data: redemption, error: redemptionError } = await supabase
             .from("reward_redemptions")
             .select("id")
             .eq("promo_code", code)
             .eq("user_id", authUserId)
             .maybeSingle()
+          if (redemptionError) {
+            console.error("[orders] reward lookup:", redemptionError.message)
+            return jsonError(CODE_CHECK_FAILED, 503)
+          }
           allowed = Boolean(redemption)
         }
       }

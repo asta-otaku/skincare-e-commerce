@@ -26,10 +26,10 @@ export async function generateMetadata({
   const { id } = await params
   const deal = await getDeal(id)
   if (!deal || deal.status !== "active") {
-    return { title: "Deal Not Found — HAYDA SKINCo." }
+    return { title: "Deal Not Found | HAYDA SKINCo." }
   }
   return {
-    title: `${deal.title} — HAYDA SKINCo.`,
+    title: `${deal.title} | HAYDA SKINCo.`,
     description: deal.description || deal.subtitle,
   }
 }

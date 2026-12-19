@@ -70,13 +70,13 @@ export default function AccountPage() {
   const stats = [
     {
       label: "Total Orders",
-      value: loading ? "—" : orders.length,
+      value: loading ? "…" : orders.length,
       href: "/account/orders",
       icon: ShoppingBag,
     },
     {
       label: "Total Spent",
-      value: loading ? "—" : formatPrice(totalSpent),
+      value: loading ? "…" : formatPrice(totalSpent),
       href: "/account/orders",
       icon: Package,
     },
@@ -88,7 +88,7 @@ export default function AccountPage() {
     },
     {
       label: "Reviews",
-      value: loading ? "—" : reviewCount,
+      value: loading ? "…" : reviewCount,
       href: "/account/reviews",
       icon: Star,
     },
@@ -108,7 +108,7 @@ export default function AccountPage() {
               )}
             </div>
             <p className="mt-5 font-serif text-6xl font-medium tabular-nums leading-none">
-              {loading || !rewards ? "—" : rewards.balance.toLocaleString()}
+              {loading || !rewards ? "…" : rewards.balance.toLocaleString()}
             </p>
             <p className="mt-3 text-sm font-light text-muted-foreground">
               {rewards ? "points available" : "Earn 1 point per ₦100 spent"}

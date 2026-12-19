@@ -22,7 +22,7 @@ const DEFAULT_HEADING: ShopHeadingText = {
 }
 
 export const metadata: Metadata = {
-  title: "Shop All Skincare — HAYDA SKINCo.",
+  title: "Shop All Skincare | HAYDA SKINCo.",
   description: DEFAULT_HEADING.description,
   // Filtered URLs (/shop?category=…) serve the same HTML, so they canonicalise to /shop.
   alternates: { canonical: "/shop" },

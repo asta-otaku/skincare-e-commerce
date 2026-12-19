@@ -25,7 +25,7 @@ export async function generateMetadata({ params }: { params: Promise<{ concern: 
   const label = slugToLabel(concern)
   if (!label) return {}
   return {
-    title: `${label} — Shop by Concern · HAYDA SKINCo.`,
+    title: `${label} | Shop by Concern · HAYDA SKINCo.`,
     description: `Browse products formulated for ${label.toLowerCase()}. Trusted brands, authentic products, delivered nationwide.`,
   }
 }

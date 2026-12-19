@@ -43,9 +43,16 @@ const STATUS_TIMELINE: { status: OrderStatus; label: string; icon: React.Element
   { status: "fulfilled",  label: "Delivered",    icon: CheckCircle2 },
 ]
 
-/** The owner's payment record shows on orders the owner created and on paid orders, never on an unpaid one. */
-const hasOfflineRecord = (o: Order) =>
-  o.source === "admin" || (o.paymentStatus === "paid" && hasTrustedOfflineRecord(o.source, o.offlinePayment))
+/**
+ * The owner's payment record shows on orders the owner created and on paid orders, never on an unpaid
+ * one. On a paid order it is "unconfirmed" until its request settled it (hasTrustedOfflineRecord).
+ */
+function offlineRecordState(o: Order): "trusted" | "unconfirmed" | "none" {
+  if (o.source === "admin") return "trusted"
+  if (o.paymentStatus !== "paid" || !o.offlinePayment) return "none"
+  return hasTrustedOfflineRecord(o.source, o.offlinePayment) ? "trusted" : "unconfirmed"
+}
+const hasOfflineRecord = (o: Order) => offlineRecordState(o) !== "none"
 
 export default function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
@@ -339,6 +346,9 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
             {hasOfflineRecord(order) && (
               <div className="space-y-1 pt-1 text-xs font-light text-muted-foreground">
                 <p>{OFFLINE_ORDER_MESSAGES.detailRecordedBy}</p>
+                {offlineRecordState(order) === "unconfirmed" && (
+                  <p className="font-medium text-destructive">{OFFLINE_ORDER_MESSAGES.recordUnconfirmed}</p>
+                )}
                 {order.offlinePayment && (
                   <p>
                     {OFFLINE_ORDER_MESSAGES.detailAmountReceived}: {formatCurrency(order.offlinePayment.amountNgn)}

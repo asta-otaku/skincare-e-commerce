@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const article = await getArticle(slug)
   if (!article) return {}
   return {
-    title: `${article.title} — HAYDA Journal`,
+    title: `${article.title} | HAYDA Journal`,
     description: article.excerpt,
   }
 }

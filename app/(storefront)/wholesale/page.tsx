@@ -175,7 +175,7 @@ export default function WholesalePage() {
                   <span className="text-[11px] font-light uppercase tracking-[0.15em] text-muted-foreground">Monthly Order Volume</span>
                   <select value={form.volume} onChange={e => setForm(f => ({ ...f, volume: e.target.value }))} className={inputClass}>
                     <option value="">Select…</option>
-                    {["Under ₦100,000", "₦100,000 – ₦250,000", "₦250,000 – ₦500,000", "₦500,000+"].map(o => (
+                    {["Under ₦100,000", "₦100,000 to ₦250,000", "₦250,000 to ₦500,000", "₦500,000+"].map(o => (
                       <option key={o} value={o}>{o}</option>
                     ))}
                   </select>
@@ -233,7 +233,7 @@ export default function WholesalePage() {
           <div>
             <h2 className="font-serif text-2xl font-medium">Volume pricing</h2>
             <p className="mt-1 max-w-xl text-sm font-light text-muted-foreground">
-              Products with quantity breaks — buy more, pay less per unit. Tap through to order on the product page.
+              Products with quantity breaks: buy more, pay less per unit. Tap through to order on the product page.
             </p>
           </div>
           <Link

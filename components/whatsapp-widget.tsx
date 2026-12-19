@@ -68,7 +68,7 @@ export function WhatsAppWidget() {
               <MessageCircle aria-hidden className="size-4" />
               Open WhatsApp
             </a>
-            <p className="mt-2 text-center text-xs text-muted-foreground">Mon–Sat · 8am–8pm WAT</p>
+            <p className="mt-2 text-center text-xs text-muted-foreground">Mon to Sat · 8am to 8pm WAT</p>
           </div>
         </div>
       )}

@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/page-header"
 import { DELIVERY_DETAILS, DELIVERY_TIMES_NOTE, DELIVERY_SHORT } from "@/lib/storefront-copy"
 
 export const metadata: Metadata = {
-  title: "Delivery — HAYDA SKINCo.",
+  title: "Delivery | HAYDA SKINCo.",
   description: `${DELIVERY_SHORT}. ${DELIVERY_DETAILS}`,
 }
 

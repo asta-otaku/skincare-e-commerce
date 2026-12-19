@@ -79,7 +79,7 @@ export function AdminProductPreview({
             {hasPrice ? (
               <Price amount={getEffectivePrice(priced)} compareAt={showDiscount ? priceNum : null} size="sm" />
             ) : (
-              <p className="text-sm text-muted-foreground/60">₦—</p>
+              <p className="text-sm text-muted-foreground/60">Price not set</p>
             )}
           </div>
         </div>

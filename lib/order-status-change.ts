@@ -7,7 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import { sendOrderFulfilled, sendOrderShipped } from "@/lib/email/send"
 import { rowToOrder } from "@/lib/supabase/orders"
 import type { OrderStatus } from "@/lib/orders"
-import { statusEmailKind } from "@/lib/private-codes"
+import { statusEmailPlan } from "@/lib/private-codes"
 import { SUB_ADMIN_ORDER_WINDOW_DAYS, isWithinSubAdminWindow } from "@/lib/order-window"
 import type { StoreRole } from "@/lib/admin-request"
 
@@ -84,11 +84,11 @@ export async function changeOrderStatus(
   const to = order.customer.email
   if (!to) return { ok: true }
   const d = order.shippingAddress.delivery
-  const kind = statusEmailKind(d)
-  // The customer already has an order the owner recorded as collected in person.
-  if (kind === "none") return { ok: true }
+  // No email for an order the owner recorded as collected in person: the customer already has it.
+  const plan = statusEmailPlan(status, d)
+  if (!plan) return { ok: true }
   const items = order.items.map(i => ({ name: i.name, quantity: i.quantity, price: i.price, image: i.image }))
-  if (status === "shipped") {
+  if (plan.email === "shipped") {
     await sendOrderShipped({
       to,
       name: order.customer.name,
@@ -96,10 +96,10 @@ export async function changeOrderStatus(
       items,
       waybill: d?.waybill,
       pickupTerminal: d?.provider === "gig" && d.mode !== "home" ? d.serviceCentreName : undefined,
-      readyToCollect: kind === "collect",
+      readyToCollect: plan.collect,
     })
   } else {
-    await sendOrderFulfilled({ to, name: order.customer.name, reference, items, collected: kind === "collect" })
+    await sendOrderFulfilled({ to, name: order.customer.name, reference, items, collected: plan.collect })
   }
   return { ok: true, emailed: true }
 }

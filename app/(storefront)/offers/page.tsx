@@ -7,7 +7,7 @@ import { OffersGrid } from "./offers-grid"
 import { DELIVERY_SHORT } from "@/lib/storefront-copy"
 
 export const metadata: Metadata = {
-  title: "Offers — HAYDA SKINCo.",
+  title: "Offers | HAYDA SKINCo.",
   description: "Shop sale items, limited-time deals, and discounted skincare at HAYDA SKINCo. Get premium skincare at the best prices.",
 }
 
@@ -22,7 +22,7 @@ export default async function OffersPage() {
       <PageHeader
         eyebrow="Limited-Time Deals"
         title="Offers & Sale"
-        description={`${discountCount} product${discountCount !== 1 ? "s" : ""} on discount now — premium skincare at reduced prices, while stocks last.`}
+        description={`${discountCount} product${discountCount !== 1 ? "s" : ""} on discount now. Premium skincare at reduced prices, while stocks last.`}
       />
 
       {/* Banner strip */}

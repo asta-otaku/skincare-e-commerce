@@ -334,7 +334,7 @@ test.describe("delivery wording and checkout", () => {
     await expect(page.getByText(/YABA Road, Lagos/)).toBeVisible()
     await gotoReview(page)
     expect(naira(await value(page, "Delivery").innerText())).toBe(3500)
-    await expect(page.getByRole("main").getByText(/GIG Terminal Pickup — YABA/)).toBeVisible()
+    await expect(page.getByRole("main").getByText(/GIG Terminal Pickup: YABA/)).toBeVisible()
 
     await page.getByRole("button", { name: "Edit" }).first().click()
     await page.getByLabel(/City/).selectOption({ label: "Other (not listed)" })

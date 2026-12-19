@@ -67,7 +67,7 @@ test.describe("cart prices follow the catalogue", () => {
   test("a chosen size keeps its own new price, not the base price", async ({ page }) => {
     await addPdpItemToCart(page)
     await ageStoredLine(page, {
-      name: `${PDP_NAME} — 473ml`,
+      name: `${PDP_NAME} (473ml)`,
       price: 5500,
       listPrice: 5500,
       skuPrice: 8000,

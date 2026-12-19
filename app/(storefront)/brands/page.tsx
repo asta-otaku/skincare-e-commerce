@@ -9,9 +9,9 @@ import {
 import { cn } from "@/lib/utils"
 
 export const metadata: Metadata = {
-  title: "Brands — HAYDA SKINCo.",
+  title: "Brands | HAYDA SKINCo.",
   description:
-    "Shop all brands stocked by HAYDA SKINCo. — CeraVe, The Ordinary, La Roche-Posay, COSRX, Paula's Choice, and more.",
+    "Shop all brands stocked by HAYDA SKINCo.: CeraVe, The Ordinary, La Roche-Posay, COSRX, Paula's Choice, and more.",
 }
 
 /** 1h ISR; admin saves refresh it on demand (app/actions/revalidate.ts). Short windows burn Vercel CPU. */
@@ -47,7 +47,7 @@ export default async function BrandsPage() {
       <PageHeader
         eyebrow="Directory"
         title="Brands We Stock"
-        description="An A–Z of premium skincare brands for your skin, budget and choice. Every product is authentic and sourced from authorised distributors."
+        description="An A to Z of premium skincare brands for your skin, budget and choice. Every product is authentic and sourced from authorised distributors."
       />
 
       {brandsWithStock.length === 0 ? (
@@ -72,7 +72,7 @@ export default async function BrandsPage() {
           >
             <div className="mx-auto flex max-w-7xl items-center gap-1 overflow-x-auto px-5 py-3 lg:px-8 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <span className="mr-2 shrink-0 text-[10px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
-                A–Z
+                A to Z
               </span>
               {ALPHABET.map(letter => {
                 const active = activeLetters.has(letter)

@@ -15,6 +15,7 @@ import { loadPricingRows, priceOrderLines } from "@/lib/order-pricing"
 import {
   OFFLINE_ORDER_MESSAGES as M,
   OFFLINE_PAYMENT_METHODS,
+  UNSETTLED_RECORD_WAIT_MS,
   canMarkPaid,
   checkAmountReceived,
   type OfflinePaymentMethod,
@@ -24,7 +25,7 @@ import { isPaystackConfigured, verifyTransaction } from "@/lib/paystack"
 
 const MAX_NGN = 100_000_000
 /** A stamp this old on a still unpaid order is left over from a request that did not finish. */
-const STALE_STAMP_MS = 5 * 60 * 1000
+const STALE_STAMP_MS = UNSETTLED_RECORD_WAIT_MS
 
 type Body = {
   reference: string
@@ -221,9 +222,8 @@ export async function POST(request: Request) {
       return jsonError(M.paidOnlineAtSameTime, 409)
     }
 
-    if (!(await writeSettledAt(db, id, record, "recordedAt"))) {
-      console.error("[admin-orders-mark-paid] settledAt not written:", reference)
-    }
+    const settledRecorded = await writeSettledAt(db, id, record, "recordedAt")
+    if (!settledRecorded) console.error("[admin-orders-mark-paid] settledAt not written:", reference)
 
     // The note is written only now, so a failed or undone attempt never writes or deletes one.
     let noteSaved = true
@@ -264,6 +264,7 @@ export async function POST(request: Request) {
       reference,
       alreadyPaid: false,
       noteSaved,
+      settledRecorded,
       hasAccount: Boolean(order.user_id),
       checkPaystack: online === "unknown",
     })

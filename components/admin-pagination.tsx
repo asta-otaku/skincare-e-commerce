@@ -27,7 +27,7 @@ export function AdminPagination({ page, pageSize, total, onPageChange, className
   return (
     <div className={cn("flex flex-col items-center gap-3 sm:flex-row sm:justify-between", className)}>
       <p className="text-[11px] font-light text-muted-foreground">
-        Showing {from}–{to} of {total}
+        Showing {from} to {to} of {total}
       </p>
       <div className="flex items-center gap-2">
         <button
