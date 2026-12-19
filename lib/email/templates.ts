@@ -1,4 +1,5 @@
 import { getSiteUrl } from "@/lib/site"
+import { OFFLINE_ORDER_MESSAGES } from "@/lib/offline-order"
 import { DELIVERY_EMAIL_LINE } from "@/lib/storefront-copy"
 
 function escapeHtml(s: string): string {
@@ -624,7 +625,7 @@ export function doublePaymentNotifyHtml(opts: { reference: string; amountNgn: nu
      ${paragraph(
        `Order <strong style="color:${BRAND.ink};">${escapeHtml(opts.reference)}</strong> was marked as paid outside the website,
         then the customer also paid <strong style="color:${BRAND.ink};">${naira(opts.amountNgn)}</strong> online with Paystack
-        (reference ${escapeHtml(opts.paymentReference)}). Refund one of the payments in your Paystack dashboard.
+        (reference ${escapeHtml(opts.paymentReference)}). ${OFFLINE_ORDER_MESSAGES.paidTwiceReturnOne}
         The order has not been changed.`,
      )}`,
     { preheader: `Order ${opts.reference} was paid twice` },

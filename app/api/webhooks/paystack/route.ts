@@ -4,6 +4,7 @@ import {
   paystackAmountMatches,
   verifyPaystackSignature,
   verifyTransaction,
+  type PaystackTransaction,
 } from "@/lib/paystack"
 import { fulfillPaidOrder } from "@/lib/supabase/orders"
 import { sendOrderConfirmationIfNew } from "@/lib/email/order"
@@ -72,28 +73,27 @@ export async function POST(request: Request) {
       .eq("reference", reference)
       .maybeSingle()
 
-    if (orderError || !order) {
-      console.error("[webhook] order lookup:", orderError?.message ?? "not found", reference)
+    if (orderError) {
+      // A database error is not "no such order": answer with an error so Paystack retries.
+      console.error("[webhook] order lookup:", orderError.message, reference)
+      return NextResponse.json({ error: "Lookup failed" }, { status: 500 })
+    }
+    if (!order) {
+      console.error("[webhook] order lookup: not found", reference)
       return NextResponse.json({ received: true })
     }
 
     if (order.payment_status === "paid") {
-      // The owner marked it paid outside the website and the customer paid online too: tell her once.
-      const offline = order.offline_payment as Record<string, unknown> | null
-      if (offline && typeof offline === "object" && !offline.doublePaidNotifiedAt) {
-        try {
-          await notifyPaidTwice(db, { id: String(order.id), reference: String(order.reference), offline }, reference)
-        } catch (err) {
-          console.error("[webhook] paid twice:", err)
-          return NextResponse.json({ error: "Verify failed" }, { status: 500 })
-        }
-      }
+      // The owner marked it paid outside the website and the customer paid online too: tell the owner once.
+      const notified = await notifyPaidTwice(db, order, reference)
+      if (!notified) return NextResponse.json({ error: "Notify failed" }, { status: 500 })
       return NextResponse.json({ received: true })
     }
 
+    let tx: PaystackTransaction
     try {
       // Never trust the event body for money: re-read the transaction from Paystack.
-      const tx = await verifyTransaction(reference)
+      tx = await verifyTransaction(reference)
       if (tx.status !== "success") {
         console.error(`[webhook] tx not success ref=${reference} status=${tx.status}`)
         return NextResponse.json({ received: true })
@@ -115,6 +115,23 @@ export async function POST(request: Request) {
     } else {
       after(() => sendOrderConfirmationIfNew(reference, result.message))
       after(() => revalidateStockForOrder(db, reference))
+      if (result.message === "Already paid") {
+        // This call did not pay it, so someone else did: read the order again, whatever the first read said.
+        // When this call paid it, a stamp on the order is an owner request still running; it undoes itself.
+        const { data: now, error: nowError } = await db
+          .from("orders")
+          .select("id, reference, offline_payment")
+          .eq("reference", reference)
+          .maybeSingle()
+        if (nowError) {
+          console.error("[webhook] re-read:", nowError.message, reference)
+          return NextResponse.json({ error: "Lookup failed" }, { status: 500 })
+        }
+        if (now) {
+          const notified = await notifyPaidTwice(db, now, reference, tx)
+          if (!notified) return NextResponse.json({ error: "Notify failed" }, { status: 500 })
+        }
+      }
     }
   }
 
@@ -122,37 +139,64 @@ export async function POST(request: Request) {
 }
 
 /**
- * Verifies the Paystack payment, then claims the one notice for this order with a compare and set on
- * `doublePaidNotifiedAt`: only the request that updates the row sends the email. The order is not changed.
+ * When a paid order carries the owner's payment record and has no notice yet, verifies the Paystack
+ * payment and claims the one notice with a compare and set on `doublePaidNotifiedAt`: only the request
+ * that updates the row sends the email, inside this request. If sending fails the flag is cleared and
+ * this returns false, so the webhook answers with an error and Paystack retries. The order is not changed.
  */
 async function notifyPaidTwice(
   db: NonNullable<ReturnType<typeof createAdminClient>>,
-  order: { id: string; reference: string; offline: Record<string, unknown> },
+  order: { id: unknown; reference: unknown; offline_payment: unknown },
   paystackReference: string,
-) {
-  const tx = await verifyTransaction(paystackReference)
-  if (tx.status !== "success") return
+  verified?: PaystackTransaction,
+): Promise<boolean> {
+  const offline = order.offline_payment as Record<string, unknown> | null
+  if (!offline || typeof offline !== "object" || offline.doublePaidNotifiedAt) return true
 
-  // Guards the write to the record this request read, so a record taken back meanwhile is not restored.
-  const markerKey = typeof order.offline.recordedAt === "string" ? "recordedAt" : "receivedAt"
-  const { data: claimed, error } = await db
-    .from("orders")
-    .update({ offline_payment: { ...order.offline, doublePaidNotifiedAt: new Date().toISOString() } })
-    .eq("id", order.id)
-    .eq("payment_status", "paid")
-    .filter(`offline_payment->>${markerKey}`, "eq", String(order.offline[markerKey] ?? ""))
-    .is("offline_payment->>doublePaidNotifiedAt", null)
-    .select("id")
-  if (error) {
-    console.error("[webhook] paid twice flag:", error.message)
-    return
+  try {
+    const tx = verified ?? (await verifyTransaction(paystackReference))
+    if (tx.status !== "success") return true
+
+    // Guards the write to the record this request read, so a record taken back meanwhile is not restored.
+    const markerKey = typeof offline.recordedAt === "string" ? "recordedAt" : "receivedAt"
+    const notifiedAt = new Date().toISOString()
+    const { data: claimed, error } = await db
+      .from("orders")
+      .update({ offline_payment: { ...offline, doublePaidNotifiedAt: notifiedAt } })
+      .eq("id", String(order.id))
+      .eq("payment_status", "paid")
+      .filter(`offline_payment->>${markerKey}`, "eq", String(offline[markerKey] ?? ""))
+      .is("offline_payment->>doublePaidNotifiedAt", null)
+      .select("id")
+    if (error) {
+      console.error("[webhook] paid twice flag:", error.message)
+      return false
+    }
+    if (!claimed?.length) return true
+
+    let sent = false
+    try {
+      const result = await sendDoublePaymentNotify({
+        reference: String(order.reference),
+        amountNgn: tx.amount / 100,
+        paymentReference: paystackReference,
+      })
+      sent = result.ok
+    } catch (err) {
+      console.error("[webhook] paid twice email:", err)
+    }
+    if (!sent) {
+      const { error: clearError } = await db
+        .from("orders")
+        .update({ offline_payment: offline })
+        .eq("id", String(order.id))
+        .filter("offline_payment->>doublePaidNotifiedAt", "eq", notifiedAt)
+      if (clearError) console.error("[webhook] paid twice flag not cleared:", clearError.message)
+      return false
+    }
+    return true
+  } catch (err) {
+    console.error("[webhook] paid twice:", err)
+    return false
   }
-  if (!claimed?.length) return
-  after(() =>
-    sendDoublePaymentNotify({
-      reference: order.reference,
-      amountNgn: tx.amount / 100,
-      paymentReference: paystackReference,
-    }),
-  )
 }

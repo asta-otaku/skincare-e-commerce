@@ -26,7 +26,7 @@ export function AdminMarkPaid({
   onChanged,
 }: {
   order: Order
-  onChanged: (notice?: { kind: "error" | "ok"; message: string }) => void
+  onChanged: (notice: { kind: "error" | "ok"; message: string }) => void
 }) {
   const [open, setOpen] = useState(false)
   const [method, setMethod] = useState<OfflinePaymentMethod | null>(null)
@@ -62,19 +62,23 @@ export function AdminMarkPaid({
       if (res.ok && (json?.alreadyPaid || json?.reference)) {
         setSaving(false)
         setOpen(false)
-        onChanged({
-          kind: "ok",
-          message: json.alreadyPaid ? M.alreadyPaid : json.noteSaved === false ? M.noteNotSaved : M.markedPaid,
-        })
+        if (json.alreadyPaid) onChanged({ kind: "ok", message: M.alreadyPaid })
+        else if (json.checkPaystack) onChanged({ kind: "error", message: M.checkPaystack })
+        else if (json.noteSaved === false) onChanged({ kind: "error", message: M.noteNotSaved(note) })
+        else onChanged({ kind: "ok", message: json.hasAccount === false ? M.markedPaidNoAccount : M.markedPaid })
       } else {
-        setError(json?.error ?? M.saveFailed)
+        const message = json?.error ?? M.saveFailed
         setSaving(false)
-        // The order may have changed under the page (409): show what it is now.
-        if (res.status === 409) onChanged()
+        // The page shows the answer in its own notice, which outlives this form. A 409 means the
+        // order changed under the page: the form closes and the page shows what it is now.
+        if (res.status === 409) setOpen(false)
+        else setError(message)
+        onChanged({ kind: "error", message })
       }
     } catch {
       setError(M.saveFailed)
       setSaving(false)
+      onChanged({ kind: "error", message: M.saveFailed })
     }
   }
 

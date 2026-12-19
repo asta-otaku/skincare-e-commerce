@@ -4,8 +4,10 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { fulfillPaidOrder } from "@/lib/supabase/orders"
+import { emailLikePattern } from "@/lib/offline-order"
 
-export type SettleResult = { ok: true; message?: string } | { ok: false; message: string }
+/** `recovered`: the call reported an error but the order is paid, so who paid it is not known. */
+export type SettleResult = { ok: true; message?: string; recovered?: boolean } | { ok: false; message: string }
 
 /**
  * One transaction: stock, paid, processing, points (the same RPC as Paystack). The reply can be
@@ -15,30 +17,54 @@ export async function settlePaid(db: SupabaseClient, reference: string): Promise
   const result = await fulfillPaidOrder(db, reference)
   if (result.ok) return { ok: true, message: result.message }
   const { data } = await db.from("orders").select("payment_status").eq("reference", reference).maybeSingle()
-  if (data?.payment_status === "paid") return { ok: true }
+  if (data?.payment_status === "paid") return { ok: true, recovered: true }
   return { ok: false, message: result.message ?? "" }
 }
 
 /** The account with this email (any capitalisation), or null. */
 export async function findCustomerIdByEmail(db: SupabaseClient, email: string): Promise<string | null> {
-  const clean = email.trim()
-  if (!clean) return null
-  const { data } = await db
-    .from("profiles")
-    .select("id")
-    .ilike("email", clean.replace(/[\\%_]/g, "\\$&"))
-    .limit(1)
+  const pattern = emailLikePattern(email)
+  if (!pattern) return null
+  const { data } = await db.from("profiles").select("id").ilike("email", pattern).limit(1)
   return data?.[0]?.id ?? null
 }
 
-/** Remove the items that were just paid for from a customer's saved cart. Anything else stays. */
+/**
+ * Take the quantities just paid for off a customer's saved cart: a line is reduced by the quantity
+ * paid and deleted only when nothing is left. Anything else stays. A line the customer changed in
+ * the meantime is left as it is.
+ */
 export async function removePaidItemsFromCart(
   db: SupabaseClient,
   userId: string,
-  productIds: string[],
+  paid: { productId: string; quantity: number }[],
 ): Promise<void> {
-  const ids = [...new Set(productIds.filter(Boolean))]
-  if (!ids.length) return
-  const { error } = await db.from("cart_items").delete().eq("user_id", userId).in("product_id", ids)
-  if (error) console.error("[offline-order] cart cleanup:", error.message)
+  const paidQty = new Map<string, number>()
+  for (const { productId, quantity } of paid) {
+    if (!productId) continue
+    paidQty.set(productId, (paidQty.get(productId) ?? 0) + Math.max(0, Math.floor(Number(quantity) || 0)))
+  }
+  if (!paidQty.size) return
+
+  const { data: rows, error } = await db
+    .from("cart_items")
+    .select("product_id, quantity")
+    .eq("user_id", userId)
+    .in("product_id", [...paidQty.keys()])
+  if (error) {
+    console.error("[offline-order] cart read:", error.message)
+    return
+  }
+
+  for (const row of rows ?? []) {
+    const productId = String(row.product_id)
+    const inCart = Number(row.quantity)
+    const left = inCart - (paidQty.get(productId) ?? 0)
+    const line = db.from("cart_items")
+    const { error: writeError } =
+      left > 0
+        ? await line.update({ quantity: left }).eq("user_id", userId).eq("product_id", productId).eq("quantity", inCart)
+        : await line.delete().eq("user_id", userId).eq("product_id", productId).eq("quantity", inCart)
+    if (writeError) console.error("[offline-order] cart cleanup:", writeError.message)
+  }
 }

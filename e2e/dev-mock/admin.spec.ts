@@ -296,4 +296,27 @@ test.describe("admin (mock mode)", () => {
     await page.getByRole("button", { name: OFFLINE_ORDER_MESSAGES.markPaidCancel }).click()
     await expect(page.getByRole("button", { name: OFFLINE_ORDER_MESSAGES.markPaidButton })).toBeVisible()
   })
+
+  test("Mark as paid: a 409 about the customer paying online shows in the page notice, not only in the form", async ({ page }) => {
+    await signInAs(page, "admin")
+    let posted: { reference?: string; payment?: { method?: string; amountNgn?: number } } | null = null
+    await page.route("**/api/admin/orders/mark-paid", async route => {
+      posted = route.request().postDataJSON()
+      await route.fulfill({ status: 409, json: { error: OFFLINE_ORDER_MESSAGES.paidOnlineAtSameTime } })
+    })
+    await page.goto(`/admin/orders/${UNPAID.id}`)
+    await page.getByRole("button", { name: OFFLINE_ORDER_MESSAGES.markPaidButton }).click()
+    await page.locator("label", { hasText: "Bank Transfer" }).click()
+    await page.getByLabel(OFFLINE_ORDER_MESSAGES.amountReceived).fill(String(UNPAID.total))
+    await page.getByRole("button", { name: OFFLINE_ORDER_MESSAGES.markPaidSave }).click()
+
+    // The page's own notice (it has a Dismiss button) outlives the form, which closes on a 409.
+    const notice = page.getByRole("alert").filter({ has: page.getByRole("button", { name: "Dismiss" }) })
+    await expect(notice).toContainText(OFFLINE_ORDER_MESSAGES.paidOnlineAtSameTime)
+    await expect(page.getByRole("heading", { name: OFFLINE_ORDER_MESSAGES.markPaidTitle })).toHaveCount(0)
+    expect(posted).toMatchObject({
+      reference: UNPAID.reference,
+      payment: { method: "bank_transfer", amountNgn: UNPAID.total },
+    })
+  })
 })

@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test"
 import { doublePaymentNotifyHtml } from "../lib/email/templates"
+import { OFFLINE_ORDER_MESSAGES } from "../lib/offline-order"
 
 /** The owner's "paid twice" notice (no browser: the template is rendered and read). */
 test("the paid twice email shows the order, the amount and the Paystack reference, with no dash", () => {
@@ -12,6 +13,8 @@ test("the paid twice email shows the order, the amount and the Paystack referenc
   expect(html).toContain("marked as paid outside the website")
   expect(html).toContain("24,500")
   expect(html).toContain("reference PSK-test-ref-01")
+  expect(html).toContain(OFFLINE_ORDER_MESSAGES.paidTwiceReturnOne)
+  expect(html).toContain("Return one payment: refund the online payment in your Paystack dashboard, or send the transfer back to the customer.")
   expect(html).toContain("The order has not been changed.")
   expect(html).not.toMatch(/[—–]/)
 })

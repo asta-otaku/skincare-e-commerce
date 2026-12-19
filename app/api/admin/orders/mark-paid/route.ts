@@ -19,13 +19,12 @@ import {
   checkAmountReceived,
   type OfflinePaymentMethod,
 } from "@/lib/offline-order"
-import {
-  findCustomerIdByEmail,
-  removePaidItemsFromCart,
-  settlePaid,
-} from "@/lib/offline-order-server"
+import { removePaidItemsFromCart, settlePaid } from "@/lib/offline-order-server"
+import { isPaystackConfigured, verifyTransaction } from "@/lib/paystack"
 
 const MAX_NGN = 100_000_000
+/** A stamp this old on a still unpaid order is left over from a request that did not finish. */
+const STALE_STAMP_MS = 5 * 60 * 1000
 
 type Body = {
   reference: string
@@ -70,6 +69,18 @@ async function readOrder(db: SupabaseClient, reference: string) {
 }
 
 const alreadyPaid = (reference: string) => NextResponse.json({ reference, alreadyPaid: true })
+
+/** Whether Paystack holds a successful payment for this order: "unknown" when it can't be asked. */
+async function paidOnline(reference: string): Promise<"yes" | "no" | "unknown"> {
+  if (!isPaystackConfigured()) return "no"
+  try {
+    const tx = await verifyTransaction(reference)
+    return tx.status === "success" ? "yes" : "no"
+  } catch (err) {
+    console.error("[admin-orders-mark-paid] paystack check:", err)
+    return "unknown"
+  }
+}
 
 /**
  * Takes back this request's own stamp: only the row whose `recordedAt` is ours, so another
@@ -119,9 +130,13 @@ export async function POST(request: Request) {
     const mismatch = checkAmountReceived(Number(order.total), body.payment.amountNgn)
     if (mismatch) return jsonError(mismatch, 400)
 
-    // Compare and set: only one request can stamp an order that is still unpaid and unstamped.
+    // Compare and set: only one request can stamp a pending order that is unpaid and unstamped,
+    // or whose stamp was left behind by a request that did not finish.
     const recordedAt = new Date().toISOString()
-    const originalMethod: string | null = order.payment_method ?? null
+    const staleBefore = new Date(Date.now() - STALE_STAMP_MS).toISOString()
+    const left = order.offline_payment as Record<string, unknown> | null
+    const originalMethod: string | null =
+      left && typeof left.previousMethod === "string" ? left.previousMethod : (order.payment_method ?? null)
     const { data: stamped, error: stampError } = await db
       .from("orders")
       .update({
@@ -131,13 +146,15 @@ export async function POST(request: Request) {
           reference: body.payment.reference,
           receivedAt: recordedAt,
           recordedAt,
+          previousMethod: originalMethod,
         },
         payment_method: body.payment.method,
         created_by: guard.userId,
       })
       .eq("id", id)
+      .eq("status", "pending")
       .eq("payment_status", order.payment_status)
-      .is("offline_payment", null)
+      .or(`offline_payment.is.null,offline_payment->>recordedAt.lt.${staleBefore}`)
       .select("id")
     if (stampError) {
       console.error("[admin-orders-mark-paid] stamp:", stampError.message)
@@ -187,8 +204,10 @@ export async function POST(request: Request) {
       return jsonError(M.saveFailed, 500)
     }
 
-    if (settled.message === "Already paid") {
-      // Someone else paid it first: the customer's online payment stands, so take the record back.
+    // "Already paid": this request's call did not pay it, so the online payment stands.
+    // Recovered (the call failed, yet the order is paid): ask Paystack who paid.
+    const online = settled.message === "Already paid" ? "yes" : settled.recovered ? await paidOnline(reference) : "no"
+    if (online === "yes") {
       await undoStamp(db, id, recordedAt, originalMethod, true)
       return jsonError(M.paidOnlineAtSameTime, 409)
     }
@@ -211,28 +230,30 @@ export async function POST(request: Request) {
       }
     }
 
-    try {
-      const userId = order.user_id
-        ? String(order.user_id)
-        : order.guest_email
-          ? await findCustomerIdByEmail(db, String(order.guest_email))
-          : null
-      if (userId) {
-        const items = Array.isArray(order.items) ? (order.items as { productId?: unknown }[]) : []
+    // Only the account on the order: an account is never looked up from the email.
+    if (order.user_id) {
+      try {
+        const items = Array.isArray(order.items) ? (order.items as { productId?: unknown; quantity?: unknown }[]) : []
         await removePaidItemsFromCart(
           db,
-          userId,
-          items.map(i => String(i.productId ?? "")),
+          String(order.user_id),
+          items.map(i => ({ productId: String(i.productId ?? ""), quantity: Number(i.quantity) || 0 })),
         )
+      } catch (err) {
+        console.error("[admin-orders-mark-paid] cart cleanup:", err)
       }
-    } catch (err) {
-      console.error("[admin-orders-mark-paid] cart cleanup:", err)
     }
 
     if (body.sendEmail) after(() => sendOrderConfirmationIfNew(reference, settled.message))
     after(() => revalidateStockForOrder(db, reference))
 
-    return NextResponse.json({ reference, alreadyPaid: false, noteSaved })
+    return NextResponse.json({
+      reference,
+      alreadyPaid: false,
+      noteSaved,
+      hasAccount: Boolean(order.user_id),
+      checkPaystack: online === "unknown",
+    })
   } catch (err) {
     return errorResponse("admin-orders-mark-paid", err, M.saveFailed)
   }

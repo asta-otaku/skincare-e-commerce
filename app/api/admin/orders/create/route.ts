@@ -366,11 +366,7 @@ async function settle(db: Db, body: Body, order: SavedOrder, userId: string | nu
 
   const message = result.ok ? result.message : undefined
   if (userId) {
-    await removePaidItemsFromCart(
-      db,
-      userId,
-      body.items.map(i => i.productId),
-    )
+    await removePaidItemsFromCart(db, userId, body.items)
   }
   if (body.sendEmail) after(() => sendOrderConfirmationIfNew(reference, message))
   after(() => revalidateStockForOrder(db, reference))

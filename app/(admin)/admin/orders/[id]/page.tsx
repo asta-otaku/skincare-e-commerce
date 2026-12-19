@@ -43,6 +43,9 @@ const STATUS_TIMELINE: { status: OrderStatus; label: string; icon: React.Element
   { status: "fulfilled",  label: "Delivered",    icon: CheckCircle2 },
 ]
 
+/** The owner's payment record shows on orders the owner created and on paid orders, never on an unpaid one. */
+const hasOfflineRecord = (o: Order) => o.source === "admin" || (o.paymentStatus === "paid" && Boolean(o.offlinePayment))
+
 export default function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
   const [order, setOrder] = useState<Order | null>(null)
@@ -61,7 +64,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     getOrderByReference(id).then(o => {
       setOrder(o)
       setLoading(false)
-      if (o?.source === "admin" || o?.offlinePayment) getOrderAdminNote(o.reference).then(setAdminNote)
+      if (o && hasOfflineRecord(o)) getOrderAdminNote(o.reference).then(setAdminNote)
     })
   }, [id])
 
@@ -140,11 +143,11 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     )
   }
 
-  async function afterMarkPaid(notice?: { kind: "error" | "ok"; message: string }) {
+  async function afterMarkPaid(notice: { kind: "error" | "ok"; message: string }) {
     const fresh = await getOrderByReference(id)
     setOrder(fresh)
-    if (fresh && (fresh.source === "admin" || fresh.offlinePayment)) setAdminNote(await getOrderAdminNote(fresh.reference))
-    if (notice) setStatusNotice(notice)
+    if (fresh && hasOfflineRecord(fresh)) setAdminNote(await getOrderAdminNote(fresh.reference))
+    setStatusNotice(notice)
   }
 
   function copyRef() {
@@ -332,7 +335,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                 {PRIVATE_CODE_MESSAGES.adminPrivateCodeFor(privateCodeFor.who)}
               </p>
             )}
-            {(order.source === "admin" || order.offlinePayment) && (
+            {hasOfflineRecord(order) && (
               <div className="space-y-1 pt-1 text-xs font-light text-muted-foreground">
                 <p>{OFFLINE_ORDER_MESSAGES.detailRecordedBy}</p>
                 {order.offlinePayment && (

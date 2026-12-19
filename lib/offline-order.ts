@@ -85,12 +85,17 @@ export const OFFLINE_ORDER_MESSAGES = {
   markPaidSave: "Save as paid",
   markPaidCancel: "Cancel",
   markedPaid: "Marked as paid. Stock and points are updated.",
+  markedPaidNoAccount: "Marked as paid. Stock is updated.",
   alreadyPaid: "This order is already paid.",
   orderChanged: "This order changed while you were on the page. Reload and try again.",
   cannotMarkPaid: "Only pending, unpaid orders can be marked as paid.",
-  noteNotSaved: "Payment recorded, but the note wasn't saved. Add it again.",
+  noteNotSaved: (note: string) => `Payment recorded, but the note wasn’t saved. Your note: ${note}`,
   paidOnlineAtSameTime:
-    "The customer paid online at the same moment. This order is paid by Paystack, so don't record the transfer. Return the transfer to the customer.",
+    "The customer paid online at the same moment. This order is paid by Paystack, so don’t record the transfer. Return the transfer to the customer.",
+  checkPaystack:
+    "Marked as paid, but Paystack didn’t answer when we checked for an online payment. Check this order in your Paystack dashboard: if the customer also paid online, return one payment.",
+  paidTwiceReturnOne:
+    "Return one payment: refund the online payment in your Paystack dashboard, or send the transfer back to the customer.",
   amountMismatch: (amountNgn: number, totalNgn: number) =>
     `The amount received (${formatPrice(amountNgn)}) does not match the order total (${formatPrice(totalNgn)}). Check the items, delivery fee or discount.`,
 } as const
@@ -107,4 +112,15 @@ export function checkAmountReceived(total: number, amount: number): string | nul
  */
 export function canMarkPaid(order: { status: string; paymentStatus: string }): boolean {
   return order.status === "pending" && ["pending", "unpaid", "failed"].includes(order.paymentStatus)
+}
+
+/**
+ * The pattern for a case insensitive email match with `ilike`, or null when the email cannot be
+ * matched safely. `%`, `_` and `\` are escaped; PostgREST also treats `*` as a wildcard in `ilike`,
+ * so an email with one matches nothing.
+ */
+export function emailLikePattern(email: string): string | null {
+  const clean = email.trim()
+  if (!clean || clean.includes("*")) return null
+  return clean.replace(/[\\%_]/g, "\\$&")
 }
