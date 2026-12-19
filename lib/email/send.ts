@@ -4,7 +4,6 @@ import {
   deliveryFeePaidNotifyHtml,
   deliveryFeeRequestHtml,
   doublePaymentNotifyHtml,
-  newsletterWelcomeHtml,
   orderConfirmationHtml,
   orderFulfilledHtml,
   orderShippedHtml,
@@ -13,12 +12,14 @@ import {
   wholesaleNotifyHtml,
   type OrderEmailItem,
 } from "./templates"
+import { buildCampaignMessage, buildWelcomeMessage, type CampaignDraft } from "@/lib/newsletter/render"
 
 async function send(opts: {
   to: string
   subject: string
   html: string
   replyTo?: string
+  headers?: Record<string, string>
 }): Promise<{ ok: boolean; skipped?: boolean; error?: string }> {
   const resend = getResend()
   if (!resend) {
@@ -36,6 +37,7 @@ async function send(opts: {
     subject: opts.subject,
     html: opts.html,
     replyTo: opts.replyTo,
+    headers: opts.headers,
   })
 
   if (error) {
@@ -114,13 +116,27 @@ export async function sendRewardPromo(opts: {
   })
 }
 
-export async function sendNewsletterWelcome(opts: { to: string; promoCode?: string }) {
-  const code = opts.promoCode ?? NEWSLETTER_PROMO_CODE
-  return send({
-    to: opts.to,
-    subject: "Your 10% off code — HAYDA SKINCo.",
-    html: newsletterWelcomeHtml({ promoCode: code }),
-  })
+export async function sendNewsletterWelcome(opts: {
+  to: string
+  promoCode?: string
+  unsubscribeToken: string
+}) {
+  return send(
+    buildWelcomeMessage({
+      to: opts.to,
+      promoCode: opts.promoCode ?? NEWSLETTER_PROMO_CODE,
+      unsubscribeToken: opts.unsubscribeToken,
+    }),
+  )
+}
+
+/** One campaign email (the owner's test send). Bulk sends go through lib/newsletter/campaign.ts. */
+export async function sendCampaignEmail(opts: {
+  to: string
+  draft: CampaignDraft
+  unsubscribeToken: string
+}) {
+  return send(buildCampaignMessage(opts.draft, opts.to, opts.unsubscribeToken))
 }
 
 export async function sendContactNotify(opts: {

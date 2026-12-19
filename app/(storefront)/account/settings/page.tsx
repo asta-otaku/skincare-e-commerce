@@ -4,11 +4,12 @@ import { useState, useEffect, useCallback } from "react"
 import { Check, Eye, EyeOff, Plus, Trash2, MapPin, Pencil } from "lucide-react"
 import { cn } from "@/lib/utils"
 import {
-  getProfile, updateProfile, updatePassword, updatePreferences,
+  getProfile, updateProfile, updatePassword, updatePreferences, getNewsletterSubscribed,
   getAddresses, addAddress, updateAddress, deleteAddress, setDefaultAddress, claimProfileBonus,
   DEFAULT_PREFS,
   type Profile, type Address, type NotificationPrefs,
 } from "@/lib/supabase/profile"
+import { ACCOUNT_TOGGLE } from "@/lib/newsletter/words"
 
 type Section = "profile" | "password" | "addresses" | "preferences"
 
@@ -52,14 +53,17 @@ export default function AccountSettingsPage() {
   const [prefs, setPrefs] = useState<NotificationPrefs>({ ...DEFAULT_PREFS })
   const [prefsSaving, setPrefsSaving] = useState(false)
   const [prefsMsg, setPrefsMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  // Whether the account's email is on the newsletter list now (null: not known yet or unreadable).
+  const [onList, setOnList] = useState<boolean | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
-    const [profile, addrs] = await Promise.all([getProfile(), getAddresses()])
+    const [profile, addrs, subscribed] = await Promise.all([getProfile(), getAddresses(), getNewsletterSubscribed()])
     setProfileData(profile)
     setFullName(profile?.full_name ?? "")
     setPhone(profile?.phone ?? "")
-    if (profile?.preferences) setPrefs(profile.preferences)
+    if (profile?.preferences) setPrefs({ ...profile.preferences, newsletter: subscribed ?? false })
+    setOnList(subscribed)
     setAddresses(addrs)
     setLoading(false)
   }, [])
@@ -403,10 +407,8 @@ export default function AccountSettingsPage() {
             <h3 className="mb-3 text-xs font-medium uppercase tracking-[0.18em]">Email Notifications</h3>
             <div className="space-y-3">
               {([
-                { key: "newsletter",   label: "Newsletter & editorial",  desc: "Skincare tips, guides, and HAYDA SKINCo. news" },
+                { key: "newsletter",   label: ACCOUNT_TOGGLE.label,     desc: ACCOUNT_TOGGLE.desc },
                 { key: "orderUpdates", label: "Order updates",           desc: "Shipping confirmations and delivery status" },
-                { key: "newProducts",  label: "New product launches",    desc: "Be first to know about new arrivals" },
-                { key: "saleAlerts",   label: "Promotions & offers",     desc: "Exclusive offers for HAYDA SKINCo. members" },
               ] as const).map(({ key, label, desc }) => (
                 <label key={key} className="flex cursor-pointer items-start justify-between gap-4 border border-border p-4 hover:bg-secondary transition-colors">
                   <div>
@@ -414,7 +416,10 @@ export default function AccountSettingsPage() {
                     <p className="text-xs font-light text-muted-foreground mt-0.5">{desc}</p>
                   </div>
                   <div
-                    onClick={() => setPrefs(p => ({ ...p, [key]: !p[key] }))}
+                    onClick={() => {
+                      if (key === "newsletter" && onList === null) return
+                      setPrefs(p => ({ ...p, [key]: !p[key] }))
+                    }}
                     className={cn(
                       "relative mt-0.5 h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 transition-all",
                       prefs[key] ? "border-gold bg-gold" : "border-border bg-background",
@@ -438,7 +443,9 @@ export default function AccountSettingsPage() {
             onClick={async () => {
               setPrefsSaving(true)
               setPrefsMsg(null)
-              const err = await updatePreferences(prefs)
+              const changed = onList !== null && prefs.newsletter !== onList
+              const err = await updatePreferences(prefs, changed)
+              if (!err && changed) setOnList(prefs.newsletter)
               setPrefsMsg(err ? { ok: false, text: err } : { ok: true, text: "Preferences saved." })
               setPrefsSaving(false)
               setTimeout(() => setPrefsMsg(null), 3000)

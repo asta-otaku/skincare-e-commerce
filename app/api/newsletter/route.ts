@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server"
-import { createClient } from "@/lib/supabase/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { NEWSLETTER_PROMO_CODE } from "@/lib/email/client"
 import { sendNewsletterWelcome } from "@/lib/email/send"
+import { createUnsubscribeToken } from "@/lib/newsletter/tokens"
 import { clientIp, rateLimit, rateLimitResponse } from "@/lib/rate-limit"
 import { EMAIL_RE, errorResponse, jsonError, readJsonObject, stringField } from "@/lib/api-guard"
 import { SITE_HOLDING, holdingResponse } from "@/lib/holding"
@@ -27,28 +27,36 @@ export async function POST(request: Request) {
     const perEmail = await rateLimit(`newsletter-email:${email}`, 3, 60 * 60_000)
     if (!perEmail.ok) return rateLimitResponse(perEmail.retryAfterSec)
 
-    const db = createAdminClient() ?? (await createClient())
+    // Service role only (the table has no public insert policy, 038): no anon fallback.
+    const db = createAdminClient()
     if (!db) {
       return jsonError("Sign-ups are temporarily unavailable.", 503)
     }
 
+    const unsubscribeToken = createUnsubscribeToken()
     const { error } = await db.from("newsletter_subscribers").insert({
       email,
       source,
       discount_code: NEWSLETTER_PROMO_CODE,
+      unsubscribe_token: unsubscribeToken,
     })
 
     if (error) {
       if (error.code === "23505") {
-        // Already subscribed: do not send another email (stops using this
-        // endpoint to mail arbitrary addresses) and do not reveal membership.
+        // Already on the list, or unsubscribed earlier: do not send another email (stops using
+        // this endpoint to mail arbitrary addresses), do not reveal membership, and do not put
+        // someone back who left. Only the signed-in account toggle can re-subscribe an address.
         return NextResponse.json({ ok: true })
       }
       console.error("[newsletter]", error.message)
       return jsonError("Could not subscribe. Please try again.", 500)
     }
 
-    const mail = await sendNewsletterWelcome({ to: email, promoCode: NEWSLETTER_PROMO_CODE })
+    const mail = await sendNewsletterWelcome({
+      to: email,
+      promoCode: NEWSLETTER_PROMO_CODE,
+      unsubscribeToken,
+    })
     if (!mail.ok) {
       console.error("[newsletter] welcome email:", mail.error)
       return jsonError(

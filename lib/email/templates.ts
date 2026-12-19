@@ -1,8 +1,9 @@
 import { getSiteUrl } from "@/lib/site"
 import { OFFLINE_ORDER_MESSAGES } from "@/lib/offline-order"
 import { DELIVERY_EMAIL_LINE } from "@/lib/storefront-copy"
+import { EMAIL_FOOTER } from "@/lib/newsletter/words"
 
-function escapeHtml(s: string): string {
+export function escapeHtml(s: string): string {
   return s
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -44,7 +45,7 @@ function shopUrl(path = "/shop"): string {
   return absUrl(path.startsWith("/") ? path : `/${path}`)
 }
 
-function ctaButton(label: string, href: string): string {
+export function ctaButton(label: string, href: string): string {
   return `<table cellpadding="0" cellspacing="0" role="presentation" style="margin:28px 0 8px;">
     <tr>
       <td style="background:${BRAND.ink};">
@@ -70,7 +71,7 @@ function promoBlock(code: string, caption?: string): string {
 }
 
 /** Solid navy band under the logo header (no photo), title ending in a blush full stop. */
-function heroBand(opts: { eyebrow: string; title: string; subtitle?: string }): string {
+export function heroBand(opts: { eyebrow: string; title: string; subtitle?: string }): string {
   const title = opts.title.trim()
   const stop = /[.!?]$/.test(title) ? "" : `<span style="color:${BRAND.crimson};">.</span>`
   return `<table width="100%" cellpadding="0" cellspacing="0" role="presentation">
@@ -148,10 +149,10 @@ function productRows(items: OrderEmailItem[]): string {
     .join("")
 }
 
-function layout(
+export function layout(
   title: string,
   body: string,
-  opts?: { preheader?: string; hero?: string },
+  opts?: { preheader?: string; hero?: string; unsubscribeUrl?: string },
 ): string {
   const preheader = opts?.preheader
     ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">
@@ -208,6 +209,14 @@ function layout(
                     <p style="margin:0 0 10px;font-family:system-ui,-apple-system,sans-serif;font-size:12px;line-height:1.6;color:${BRAND.muted};">
                       Questions? Reply to this email or WhatsApp us.
                     </p>
+                    ${
+                      opts?.unsubscribeUrl
+                        ? `<p style="margin:0 0 10px;font-family:system-ui,-apple-system,sans-serif;font-size:12px;line-height:1.6;color:${BRAND.muted};">
+                      ${escapeHtml(EMAIL_FOOTER.text)}
+                      <a href="${escapeHtml(opts.unsubscribeUrl)}" style="color:${BRAND.muted};text-decoration:underline;">${escapeHtml(EMAIL_FOOTER.link)}</a>.
+                    </p>`
+                        : ""
+                    }
                     <p style="margin:0;font-family:system-ui,-apple-system,sans-serif;font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:${BRAND.ink};">
                       <a href="${escapeHtml(shopUrl())}" style="color:${BRAND.ink};text-decoration:none;">Shop</a>
                       &nbsp;·&nbsp;
@@ -235,7 +244,7 @@ function layout(
 </html>`
 }
 
-function paragraph(html: string): string {
+export function paragraph(html: string): string {
   return `<p style="margin:0 0 16px;font-family:system-ui,-apple-system,sans-serif;font-size:15px;font-weight:400;line-height:1.7;color:${BRAND.muted};">
     ${html}
   </p>`
@@ -448,7 +457,7 @@ export function rewardPromoHtml(opts: {
   )
 }
 
-export function newsletterWelcomeHtml(opts: { promoCode: string }): string {
+export function newsletterWelcomeHtml(opts: { promoCode: string; unsubscribeUrl?: string }): string {
   return layout(
     "You're on the list",
     `${statusPill("The HAYDA List")}
@@ -467,6 +476,7 @@ export function newsletterWelcomeHtml(opts: { promoCode: string }): string {
      ${ctaButton("Redeem at checkout", shopUrl())}`,
     {
       preheader: `Your 10% off code: ${opts.promoCode}`,
+      unsubscribeUrl: opts.unsubscribeUrl,
       hero: heroBand({
         eyebrow: "Subscriber perk",
         title: "A welcome gift from us",

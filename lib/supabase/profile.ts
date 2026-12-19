@@ -13,7 +13,7 @@ export type NotificationPrefs = {
 }
 
 export const DEFAULT_PREFS: NotificationPrefs = {
-  newsletter: true,
+  newsletter: false,
   orderUpdates: true,
   newProducts: false,
   saleAlerts: true,
@@ -48,7 +48,9 @@ function parsePrefs(raw: unknown): NotificationPrefs {
   if (!raw || typeof raw !== "object") return { ...DEFAULT_PREFS }
   const o = raw as Record<string, unknown>
   return {
-    newsletter: typeof o.newsletter === "boolean" ? o.newsletter : DEFAULT_PREFS.newsletter,
+    // The stored newsletter flag is not trusted (accounts older than 038 have true stored
+    // without ever joining). The settings page asks the server for the real list state.
+    newsletter: DEFAULT_PREFS.newsletter,
     orderUpdates: typeof o.orderUpdates === "boolean" ? o.orderUpdates : DEFAULT_PREFS.orderUpdates,
     newProducts: typeof o.newProducts === "boolean" ? o.newProducts : DEFAULT_PREFS.newProducts,
     saleAlerts: typeof o.saleAlerts === "boolean" ? o.saleAlerts : DEFAULT_PREFS.saleAlerts,
@@ -144,8 +146,26 @@ export async function claimProfileBonus(): Promise<{ claimed: boolean; points?: 
   return null
 }
 
-/** Persist notification preference toggles. */
-export async function updatePreferences(prefs: NotificationPrefs): Promise<string | null> {
+/** Whether the signed-in account's email is on the active newsletter list; null if it can't be read. */
+export async function getNewsletterSubscribed(): Promise<boolean | null> {
+  try {
+    const res = await fetch("/api/newsletter/prefs", { cache: "no-store" })
+    if (!res.ok) return null
+    const data = (await res.json()) as { subscribed?: unknown }
+    return typeof data.subscribed === "boolean" ? data.subscribed : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Persist notification preference toggles. `syncNewsletter` is true only when the newsletter
+ * toggle was changed in this save, so saving other toggles never joins or leaves the list.
+ */
+export async function updatePreferences(
+  prefs: NotificationPrefs,
+  syncNewsletter: boolean,
+): Promise<string | null> {
   const supabase = createClient()
   if (!supabase) return "Supabase not configured."
 
@@ -159,15 +179,18 @@ export async function updatePreferences(prefs: NotificationPrefs): Promise<strin
 
   if (error) return error.message
 
-  // Keep newsletter_subscribers in sync with the account toggle
-  try {
-    await fetch("/api/newsletter/prefs", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ newsletter: prefs.newsletter }),
-    })
-  } catch (err) {
-    console.error("[profile] newsletter prefs sync:", err)
+  if (syncNewsletter) {
+    try {
+      const res = await fetch("/api/newsletter/prefs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ newsletter: prefs.newsletter }),
+      })
+      if (!res.ok) return "Could not update your newsletter preference. Please try again."
+    } catch (err) {
+      console.error("[profile] newsletter prefs sync:", err)
+      return "Could not update your newsletter preference. Please try again."
+    }
   }
 
   return null

@@ -77,6 +77,12 @@ const NAV: NavItem[] = [
     fullAdmin: true,
   },
   {
+    label: "Newsletter",
+    href: "/admin/newsletter",
+    icon: Mail,
+    fullAdmin: true,
+  },
+  {
     label: "Deals",
     href: "/admin/deals",
     icon: Tag,
