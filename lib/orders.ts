@@ -108,8 +108,8 @@ export type Order = {
   status: OrderStatus
   paymentStatus: PaymentStatus
   paymentMethod: PaymentMethod
-  /** The promo code on the order, when there is one. */
-  promoCode?: string
+  /** Every promo code on the order (a private code, a rewards code), as applied at checkout. */
+  promoCodes?: string[]
   notes?: string
   /** Null for checkout orders; "admin" for orders the owner recorded (ORDER_SOURCES). */
   source?: OrderSource
@@ -316,5 +316,5 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   mobile_money:   "Mobile Money",
   cash:           "Cash",
   pos:            "POS",
-  direct:         "Paid to HAYDA SKINCo.",
+  direct:         "Paying HAYDA SKINCo. directly",
 }

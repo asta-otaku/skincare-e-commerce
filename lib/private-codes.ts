@@ -25,6 +25,8 @@ export const PRIVATE_CODE_MESSAGES = {
   // Code box and order route
   invalidCode: "Invalid promo code.",
   alreadyUsed: "This code has already been used.",
+  claimedCode: "This code is on an earlier order that hasn’t been paid. Ask HAYDA SKINCo. for a new code.",
+  zeroTotalOnline: "There’s nothing to pay online for this order. Choose “Pay HAYDA SKINCo. directly”.",
   needEmail: "Enter your email first, then apply this code.",
   collectNeedsCode: "Collect from HAYDA SKINCo. needs a private code. Choose another delivery option.",
   directNeedsCode: "Paying HAYDA SKINCo. directly needs a private code. Choose another payment method.",
@@ -93,6 +95,38 @@ export const PRIVATE_CODE_MESSAGES = {
   saveFailed: "Could not save the code. Try again.",
 } as const
 
+export type PrivateCodeUse = {
+  /** The private code on the order, when there is one. */
+  privateCode: { allowCollect: boolean } | null
+  deliveryOptionId: string | null
+  paymentMethod: string
+  /** Known only after pricing: leave it out for the early check. */
+  totalNgn?: number
+}
+
+/**
+ * What a private code lets an order do, for the order route: collection only with a code that
+ * allows it, paying directly only with a private code, and no online payment for a zero total
+ * (Paystack cannot take it). `deliveryFeeNgn` is the fee for collection, else null (priced by the route).
+ */
+export function checkPrivateCodeUse(use: PrivateCodeUse): {
+  error: string | null
+  collect: boolean
+  deliveryFeeNgn: number | null
+} {
+  const collect = use.deliveryOptionId === COLLECT_OPTION_ID
+  const deliveryFeeNgn = collect ? COLLECT_DELIVERY.feeNgn : null
+  const refuse = (error: string) => ({ error, collect, deliveryFeeNgn })
+  if (collect && !use.privateCode?.allowCollect) return refuse(PRIVATE_CODE_MESSAGES.collectNeedsCode)
+  if (use.paymentMethod === DIRECT_PAYMENT_METHOD && !use.privateCode) {
+    return refuse(PRIVATE_CODE_MESSAGES.directNeedsCode)
+  }
+  if (use.privateCode && use.paymentMethod !== DIRECT_PAYMENT_METHOD && use.totalNgn !== undefined && use.totalNgn <= 0) {
+    return refuse(PRIVATE_CODE_MESSAGES.zeroTotalOnline)
+  }
+  return { error: null, collect, deliveryFeeNgn }
+}
+
 /** The one place emails are shaped: trimmed, lower case. Every write and every check goes through it. */
 export function normalizeEmail(email: unknown): string {
   return typeof email === "string" ? email.trim().toLowerCase() : ""
@@ -112,6 +146,7 @@ export function privateCodeWords(status: string): string | null {
     case "ok":
       return null
     case "claimed":
+      return PRIVATE_CODE_MESSAGES.claimedCode
     case "used":
       return PRIVATE_CODE_MESSAGES.alreadyUsed
     default:

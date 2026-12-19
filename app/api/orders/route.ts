@@ -39,7 +39,7 @@ import {
   COLLECT_DELIVERY,
   COLLECT_OPTION_ID,
   DIRECT_PAYMENT_METHOD,
-  PRIVATE_CODE_MESSAGES,
+  checkPrivateCodeUse,
   normalizeEmail,
   privateCodeWords,
 } from "@/lib/private-codes"
@@ -193,6 +193,30 @@ function parseBody(raw: Record<string, unknown>): Body {
   return { items, shipping, paymentMethod: pm as PaymentMethod, promoCodes, deliveryOptionId }
 }
 
+/**
+ * Removes an order that was saved but could not be sent to payment, only while it is unpaid.
+ * Returns whether the row is gone.
+ */
+async function discardUnpaidOrder(db: SupabaseClient, id: string): Promise<boolean> {
+  const { data, error } = await db
+    .from("orders")
+    .delete()
+    .eq("id", id)
+    .eq("payment_status", "unpaid")
+    .select("id")
+  if (error) console.error("[orders] could not remove unpaid order:", id, error.message)
+  return Boolean(data?.length)
+}
+
+/**
+ * An order that carries a private code and could not be sent to payment goes away, and only
+ * then is the code given back: a discounted order never stays behind without its code. If the
+ * order cannot be removed, the code stays tied to it.
+ */
+async function undoPrivateOrder(db: SupabaseClient, id: string, code: string, reference: string) {
+  if (await discardUnpaidOrder(db, id)) await releaseClaim(db, code, reference)
+}
+
 /** Gives a private code back, only if this order's reference is the one that holds it. */
 async function releaseClaim(db: SupabaseClient, code: string, reference: string) {
   const { error } = await db
@@ -276,21 +300,26 @@ export async function POST(request: Request) {
     // A private code (one regular code that belongs to an email) unlocks collection and direct
     // payment. Its state is decided by the database when it is claimed, below.
     const regularCode = body.promoCodes.find(c => !isRewardCode(c))
-    const { data: privateRow } = regularCode
+    const { data: privateRow, error: privateError } = regularCode
       ? await supabase
           .from("promo_codes")
           .select("*")
           .eq("code", regularCode)
           .not("assigned_email", "is", null)
           .maybeSingle()
-      : { data: null }
-    const wantsCollect = body.deliveryOptionId === COLLECT_OPTION_ID
-    if (wantsCollect && !privateRow?.allow_collect) {
-      throw new ValidationError(PRIVATE_CODE_MESSAGES.collectNeedsCode)
+      : { data: null, error: null }
+    if (privateError) {
+      // A private code is applied only through the claim, so a failed lookup must not fall through.
+      console.error("[orders] private code lookup:", privateError.message)
+      return jsonError("Could not create order. Please try again.", 500)
     }
-    if (body.paymentMethod === DIRECT_PAYMENT_METHOD && !privateRow) {
-      throw new ValidationError(PRIVATE_CODE_MESSAGES.directNeedsCode)
-    }
+    const earlyUse = checkPrivateCodeUse({
+      privateCode: privateRow ? { allowCollect: Boolean(privateRow.allow_collect) } : null,
+      deliveryOptionId: body.deliveryOptionId,
+      paymentMethod: body.paymentMethod,
+    })
+    if (earlyUse.error) throw new ValidationError(earlyUse.error)
+    const wantsCollect = earlyUse.collect
 
     const { productsById, dealsById } = await loadPricingRows(supabase, items)
     const { lines: pricedLines, originalTotal, problems } = priceOrderLines(
@@ -346,6 +375,7 @@ export async function POST(request: Request) {
 
     if (wantsCollect) {
       shippingMethod = COLLECT_OPTION_ID
+      shippingCost = earlyUse.deliveryFeeNgn ?? 0
       delivery = { ...COLLECT_DELIVERY }
     } else if (zone === "ibadan") {
       const lga = findIbadanLga(settings, shipping.lga)
@@ -476,6 +506,7 @@ export async function POST(request: Request) {
         .select("*")
         .eq("code", code)
         .eq("is_active", true)
+        .is("assigned_email", null)
         .maybeSingle()
 
       if (!promo) continue
@@ -508,6 +539,15 @@ export async function POST(request: Request) {
 
     const total = Math.max(0, subtotal - discount + shippingCost + tax)
     const reference = generateOrderReference()
+
+    // Paystack cannot take a zero total; a private code that covers everything is paid directly.
+    const useAtTotal = checkPrivateCodeUse({
+      privateCode: privateRow ? { allowCollect: Boolean(privateRow.allow_collect) } : null,
+      deliveryOptionId: body.deliveryOptionId,
+      paymentMethod: body.paymentMethod,
+      totalNgn: total,
+    })
+    if (useAtTotal.error) throw new ValidationError(useAtTotal.error)
 
     // One private code, one order: the database locks the code and decides from the current row.
     if (privateRow) {
@@ -589,7 +629,7 @@ export async function POST(request: Request) {
     }
 
     if (!isPaystackConfigured()) {
-      if (privateRow) await releaseClaim(supabase, privateRow.code, reference)
+      if (privateRow) await undoPrivateOrder(supabase, inserted.id, privateRow.code, reference)
       return jsonError("Payments are not configured.", 503)
     }
 
@@ -609,7 +649,7 @@ export async function POST(request: Request) {
         },
       })
     } catch (err) {
-      if (privateRow) await releaseClaim(supabase, privateRow.code, reference)
+      if (privateRow) await undoPrivateOrder(supabase, inserted.id, privateRow.code, reference)
       throw err
     }
 

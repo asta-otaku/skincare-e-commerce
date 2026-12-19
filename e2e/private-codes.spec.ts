@@ -5,6 +5,7 @@ import {
   DIRECT_PAYMENT_METHOD,
   PRIVATE_CODE_MESSAGES as M,
   PRIVATE_CODE_STATUSES,
+  checkPrivateCodeUse,
   isPrivateCode,
   makePrivateCode,
   normalizeEmail,
@@ -24,7 +25,9 @@ import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS, type Order } from "../lib/order
 
 test("the database's answers map to the shopper's words", () => {
   expect(privateCodeWords("ok")).toBeNull()
-  expect(privateCodeWords("claimed")).toBe("This code has already been used.")
+  expect(privateCodeWords("claimed")).toBe(
+    "This code is on an earlier order that hasn’t been paid. Ask HAYDA SKINCo. for a new code.",
+  )
   expect(privateCodeWords("used")).toBe("This code has already been used.")
   expect(privateCodeWords("invalid")).toBe("Invalid promo code.")
   expect(privateCodeWords("off")).toBe("Invalid promo code.")
@@ -85,7 +88,9 @@ test("collect and pay-directly values are the ones the order types list", () => 
   expect(COLLECT_OPTION_ID).toBe("collect")
   expect(COLLECT_DELIVERY).toEqual({ provider: "collect", feeNgn: 0 })
   expect(PAYMENT_METHODS).toContain(DIRECT_PAYMENT_METHOD)
-  expect(PAYMENT_METHOD_LABELS[DIRECT_PAYMENT_METHOD]).toBe("Paid to HAYDA SKINCo.")
+  expect(PAYMENT_METHOD_LABELS[DIRECT_PAYMENT_METHOD]).toBe("Paying HAYDA SKINCo. directly")
+  // The label is shown on unpaid orders too, so it must not claim a payment was made.
+  expect(PAYMENT_METHOD_LABELS[DIRECT_PAYMENT_METHOD]).not.toMatch(/paid/i)
 })
 
 test("words people see have no em or en dashes, and say what the plan says", () => {
@@ -130,4 +135,44 @@ test("an order collected from the owner has its own dispatch group and option", 
   const cols = dispatchCsv([order]).slice(1).trimEnd().split("\r\n")[1].split(",")
   expect(cols[DISPATCH_COLUMNS.indexOf("Group")]).toBe("Collect from HAYDA SKINCo.")
   expect(cols[DISPATCH_COLUMNS.indexOf("Delivery option")]).toBe("Collect from HAYDA SKINCo.")
+})
+
+test.describe("what a private code lets an order do (the order route's gate)", () => {
+  const collectCode = { allowCollect: true }
+  const discountOnly = { allowCollect: false }
+  const base = { deliveryOptionId: null, paymentMethod: "card" }
+
+  test("collection only with a code that allows it, and it costs nothing", () => {
+    const collect = { ...base, deliveryOptionId: COLLECT_OPTION_ID }
+    expect(checkPrivateCodeUse({ ...collect, privateCode: null }).error).toBe(M.collectNeedsCode)
+    expect(checkPrivateCodeUse({ ...collect, privateCode: discountOnly }).error).toBe(M.collectNeedsCode)
+    const ok = checkPrivateCodeUse({ ...collect, privateCode: collectCode })
+    expect(ok).toEqual({ error: null, collect: true, deliveryFeeNgn: 0 })
+    // Any other delivery option is priced by the route.
+    expect(checkPrivateCodeUse({ ...base, deliveryOptionId: "gig:4:540", privateCode: collectCode })).toEqual({
+      error: null,
+      collect: false,
+      deliveryFeeNgn: null,
+    })
+  })
+
+  test("paying directly only with a private code", () => {
+    const direct = { ...base, paymentMethod: DIRECT_PAYMENT_METHOD }
+    expect(checkPrivateCodeUse({ ...direct, privateCode: null }).error).toBe(M.directNeedsCode)
+    expect(checkPrivateCodeUse({ ...direct, privateCode: discountOnly }).error).toBeNull()
+    expect(checkPrivateCodeUse({ ...base, privateCode: null }).error).toBeNull()
+  })
+
+  test("a zero total cannot go to Paystack with a private code, and only then", () => {
+    expect(checkPrivateCodeUse({ ...base, privateCode: discountOnly, totalNgn: 0 }).error).toBe(M.zeroTotalOnline)
+    expect(M.zeroTotalOnline).toBe("There’s nothing to pay online for this order. Choose “Pay HAYDA SKINCo. directly”.")
+    // Paying directly is fine at zero; a total above zero is fine online.
+    expect(
+      checkPrivateCodeUse({ ...base, paymentMethod: DIRECT_PAYMENT_METHOD, privateCode: discountOnly, totalNgn: 0 }).error,
+    ).toBeNull()
+    expect(checkPrivateCodeUse({ ...base, privateCode: discountOnly, totalNgn: 1 }).error).toBeNull()
+    // Public codes (no private code) are unchanged, and the early check has no total.
+    expect(checkPrivateCodeUse({ ...base, privateCode: null, totalNgn: 0 }).error).toBeNull()
+    expect(checkPrivateCodeUse({ ...base, privateCode: discountOnly }).error).toBeNull()
+  })
 })

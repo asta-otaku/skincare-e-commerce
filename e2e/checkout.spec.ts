@@ -47,11 +47,12 @@ async function fillLagosShipping(page: Page, email = "ada@example.test") {
 /**
  * /api/promo answers for two private codes made for ada@example.test (the server decides this
  * from the database; here it is stubbed): HS-COLLECT1 can collect, HS-NOCOLL01 only gets
- * the discount and direct payment. Returns the requests it saw.
+ * the discount and direct payment, HS-FREE0001 takes everything off and can collect. Returns
+ * the requests it saw.
  */
 async function stubPrivateCodes(page: Page) {
   const seen: { code: string; email?: string }[] = []
-  const collect: Record<string, boolean> = { "HS-COLLECT1": true, "HS-NOCOLL01": false }
+  const collect: Record<string, boolean> = { "HS-COLLECT1": true, "HS-NOCOLL01": false, "HS-FREE0001": true }
   await page.route("**/api/promo", async route => {
     const body = route.request().postDataJSON() as { code: string; email?: string }
     seen.push(body)
@@ -59,7 +60,7 @@ async function stubPrivateCodes(page: Page) {
     if (!body.email) return route.fulfill({ json: { valid: false, message: PRIVATE.needEmail } })
     if (body.email !== "ada@example.test") return route.fulfill({ json: { valid: false, message: PRIVATE.invalidCode } })
     return route.fulfill({
-      json: { valid: true, code: body.code, kind: "private", collect: collect[body.code], discount_pct: 10, discount_ngn: 0 },
+      json: { valid: true, code: body.code, kind: "private", collect: collect[body.code], discount_pct: body.code === "HS-FREE0001" ? 100 : 10, discount_ngn: 0 },
     })
   })
   return seen
@@ -251,5 +252,60 @@ test.describe("checkout", () => {
     await expect(whatsApp).toHaveAttribute("href", /^https:\/\/wa\.me\/\d+\?text=/)
     expect(decodeURIComponent((await whatsApp.getAttribute("href")) ?? "")).toContain(PRIVATE.whatsAppText("HAY-TEST-0001"))
     await expect.poll(() => page.evaluate(() => localStorage.getItem("hayda-cart-guest-v1"))).toBeNull()
+  })
+  test("removing the private code takes collect and pay-directly away and falls back to card", async ({ page }) => {
+    await forbidOrders(page)
+    await mockLagosQuote(page)
+    await stubPrivateCodes(page)
+    await checkoutWithItem(page)
+    await fillLagosShipping(page)
+    const summary = page.getByRole("complementary", { name: "Order summary" })
+    const collect = page.getByRole("radio", { name: new RegExp(PRIVATE.collectTitle.replace(".", "\\.")) })
+    const direct = page.getByRole("radio", { name: new RegExp(PRIVATE.directTitle.replace(".", "\\.")) })
+    const apply = async (code: string) => {
+      await summary.getByLabel("Promo code").fill(code)
+      await summary.getByRole("button", { name: "Apply" }).click()
+    }
+
+    // Collection chosen, then the code removed: back to the terminal.
+    await apply("HS-COLLECT1")
+    await collect.check()
+    await summary.getByRole("button", { name: "Remove code HS-COLLECT1" }).click()
+    await expect(collect).toHaveCount(0)
+    await expect(page.getByRole("radio", { name: /Ikeja Terminal/ })).toBeChecked()
+    await expect(summaryValue(page, "Delivery")).toContainText("3,500")
+
+    // Direct payment chosen, then the code removed: back to card.
+    await apply("HS-COLLECT1")
+    await collect.check()
+    await page.getByRole("button", { name: "Continue to payment" }).click()
+    await direct.check()
+    await expect(direct).toBeChecked()
+    await summary.getByRole("button", { name: "Remove code HS-COLLECT1" }).click()
+    await expect(direct).toHaveCount(0)
+    await expect(page.getByRole("radio", { name: /Debit or credit card/ })).toBeChecked()
+
+    // Back on shipping, collection did not come back with it.
+    await page.getByRole("button", { name: "Back" }).click()
+    await expect(collect).toHaveCount(0)
+    await expect(page.getByRole("radio", { name: /Ikeja Terminal/ })).toBeChecked()
+  })
+
+  test("a private code that covers everything leaves only paying HAYDA SKINCo. directly", async ({ page }) => {
+    await forbidOrders(page)
+    await mockLagosQuote(page)
+    await stubPrivateCodes(page)
+    await checkoutWithItem(page)
+    await fillLagosShipping(page)
+    const summary = page.getByRole("complementary", { name: "Order summary" })
+    await summary.getByLabel("Promo code").fill("HS-FREE0001")
+    await summary.getByRole("button", { name: "Apply" }).click()
+    await page.getByRole("radio", { name: new RegExp(PRIVATE.collectTitle.replace(".", "\\.")) }).check()
+    await expect.poll(() => summaryTotal(page)).toBe(0)
+
+    await page.getByRole("button", { name: "Continue to payment" }).click()
+    await expect(page.getByText(PRIVATE.zeroTotalOnline)).toBeVisible()
+    await expect(page.getByRole("radio", { name: /Debit or credit card/ })).toHaveCount(0)
+    await expect(page.getByRole("radio", { name: new RegExp(PRIVATE.directTitle.replace(".", "\\.")) })).toBeChecked()
   })
 })

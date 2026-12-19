@@ -69,7 +69,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   }, [id])
 
   // Who a private code on this order is for: the owner's own label, shown to the owner only.
-  const promoCode = order?.promoCode
+  const promoCode = order?.promoCodes?.find(c => !c.startsWith("RWD-"))
   useEffect(() => {
     if (!promoCode || !isOwner) return
     let cancelled = false
@@ -330,7 +330,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
             <p className="text-xs font-light text-muted-foreground">
               {PAYMENT_METHOD_LABELS[order.paymentMethod] ?? order.paymentMethod}
             </p>
-            {privateCodeFor && privateCodeFor.code === order.promoCode && (
+            {privateCodeFor && privateCodeFor.code === promoCode && (
               <p className="text-xs font-light text-muted-foreground">
                 {PRIVATE_CODE_MESSAGES.adminPrivateCodeFor(privateCodeFor.who)}
               </p>

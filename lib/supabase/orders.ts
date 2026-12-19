@@ -93,7 +93,11 @@ export function rowToOrder(row: any): Order {
           ? "refunded"
           : "pending") as PaymentStatus,
     paymentMethod: (row.payment_method ?? "card") as PaymentMethod,
-    promoCode: row.promo_code ? String(row.promo_code) : undefined,
+    promoCodes: Array.isArray(row.applied_promo_codes) && row.applied_promo_codes.length
+      ? row.applied_promo_codes.map(String)
+      : row.promo_code
+        ? [String(row.promo_code)]
+        : undefined,
     notes: row.notes ?? undefined,
     source: ORDER_SOURCES.includes(row.source) ? (row.source as OrderSource) : "checkout",
     offlinePayment:

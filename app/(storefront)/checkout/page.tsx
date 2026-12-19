@@ -352,34 +352,65 @@ function freeDeliveryOffer(aboveNgn: number): string {
   return `Free delivery on orders above ${formatPrice(aboveNgn)}.`;
 }
 
-/** "Collect from HAYDA SKINCo.": offered only while a private code that allows it is applied. */
-function CollectOption({ chosen, onChoose }: { chosen: boolean; onChoose: () => void }) {
+/** One delivery choice as a radio card (used next to the zone's own options). */
+function ChoiceCard({
+  name,
+  value,
+  checked,
+  onChoose,
+  title,
+  detail,
+  fee,
+}: {
+  name: string;
+  value: string;
+  checked: boolean;
+  onChoose: () => void;
+  title: string;
+  detail: string;
+  fee?: string;
+}) {
   return (
     <label
       className={cn(
         "mb-2 flex min-h-16 cursor-pointer items-center gap-4 rounded-control border p-4 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring",
-        chosen
+        checked
           ? "border-navy bg-background ring-1 ring-navy"
           : "border-input bg-background hover:border-navy",
       )}
     >
       <input
         type="radio"
-        name="deliveryOption"
-        value={COLLECT_OPTION.id}
-        checked={chosen}
+        name={name}
+        value={value}
+        checked={checked}
         onChange={onChoose}
         className="size-4 accent-navy"
         data-focus="custom"
       />
       <span className="min-w-0 flex-1">
-        <span className="block text-sm font-medium">{COLLECT_OPTION.title}</span>
-        <span className="block text-sm text-muted-foreground">
-          {COLLECT_OPTION.detail}
-        </span>
+        <span className="block text-sm font-medium">{title}</span>
+        <span className="block text-sm text-muted-foreground">{detail}</span>
       </span>
-      <span className="shrink-0 text-sm font-medium tabular-nums">Free</span>
+      {fee && (
+        <span className="shrink-0 text-sm font-medium tabular-nums">{fee}</span>
+      )}
     </label>
+  );
+}
+
+/** "Collect from HAYDA SKINCo.": offered only while a private code that allows it is applied. */
+function CollectOption({ chosen, onChoose }: { chosen: boolean; onChoose: () => void }) {
+  return (
+    <ChoiceCard
+      name="deliveryOption"
+      value={COLLECT_OPTION.id}
+      checked={chosen}
+      onChoose={onChoose}
+      title={COLLECT_OPTION.title}
+      detail={COLLECT_OPTION.detail}
+      fee="Free"
+    />
   );
 }
 
@@ -997,20 +1028,22 @@ export default function CheckoutPage() {
     }
   }
 
-  /** Editing the email drops a private code (it was checked for the old one); Apply checks it again. */
-  function onShippingChange(next: ShippingData) {
+  // The one rule for a private code and the email: it was checked for one email, so if the email
+  // is not that one (typed, or filled in from the account) the code is dropped and goes back in
+  // the box; Apply checks it again.
+  const emailKey = normalizeEmail(shipping.email);
+  useEffect(() => {
     const held = appliedRef.current.find((p) => p.private);
-    if (held && held.email !== normalizeEmail(next.email)) {
-      const list = appliedRef.current.filter((p) => !p.private);
-      appliedRef.current = list;
-      setAppliedPromos(list);
-      forgetPrivateChoices();
-      setPromoInput(held.code);
-      setPromoError(PRIVATE.needEmail);
-      setRewardMsg(null);
-    }
-    setShipping(next);
-  }
+    if (!held || held.email === emailKey) return;
+    const list = appliedRef.current.filter((p) => !p.private);
+    appliedRef.current = list;
+    setAppliedPromos(list);
+    setCollectPick(false);
+    setPaymentMethod((m) => (m === DIRECT_PAYMENT_METHOD ? "card" : m));
+    setPromoInput(held.code);
+    setPromoError(PRIVATE.needEmail);
+    setRewardMsg(null);
+  }, [emailKey, appliedPromos]);
 
   function removePromo(code: string) {
     if (appliedRef.current.find((p) => p.code === code)?.private) {
@@ -1039,10 +1072,6 @@ export default function CheckoutPage() {
   const collectOffered = Boolean(privatePromo?.collect);
   const collectChosen = collectOffered && collectPick;
   const directOffered = Boolean(privatePromo);
-  const chosenMethod: PaymentMethod =
-    !directOffered && paymentMethod === DIRECT_PAYMENT_METHOD
-      ? "card"
-      : paymentMethod;
   const selectedOption = collectChosen
     ? COLLECT_OPTION
     : (delivery.options.find((o) => o.id === delivery.selectedId) ?? null);
@@ -1061,6 +1090,16 @@ export default function CheckoutPage() {
 
   // No VAT (client, Dec 2026): the total is the items, less discounts, plus delivery.
   const total = Math.max(0, subtotal - discount + shippingCost);
+
+  // Paystack cannot take a zero total: with a private code that covers everything, only
+  // paying HAYDA SKINCo. directly is left.
+  const onlineBlocked = directOffered && total === 0;
+  const chosenMethod: PaymentMethod =
+    onlineBlocked
+      ? DIRECT_PAYMENT_METHOD
+      : !directOffered && paymentMethod === DIRECT_PAYMENT_METHOD
+        ? "card"
+        : paymentMethod;
 
   async function handleConfirm() {
     setPaying(true);
@@ -1377,7 +1416,7 @@ export default function CheckoutPage() {
               <ShippingForm
                 headingRef={stepHeadingRef}
                 data={shipping}
-                onChange={onShippingChange}
+                onChange={setShipping}
                 onNext={() => {
                   if (hasStockIssues || !deliveryReady) return;
                   setStep("payment");
@@ -1400,6 +1439,7 @@ export default function CheckoutPage() {
                 collectOffered={collectOffered}
                 collectChosen={collectChosen}
                 onChooseCollect={() => setCollectPick(true)}
+                onChooseRegularDelivery={() => setCollectPick(false)}
               />
             )}
             {step === "payment" && (
@@ -1408,6 +1448,7 @@ export default function CheckoutPage() {
                 method={chosenMethod}
                 onMethodChange={setPaymentMethod}
                 directOffered={directOffered}
+                onlineBlocked={onlineBlocked}
                 total={total}
                 email={shipping.email}
                 onBack={() => setStep("shipping")}
@@ -1476,6 +1517,7 @@ function ShippingForm({
   collectOffered,
   collectChosen,
   onChooseCollect,
+  onChooseRegularDelivery,
 }: {
   headingRef: React.RefObject<HTMLHeadingElement | null>;
   stockChecking?: boolean;
@@ -1496,6 +1538,7 @@ function ShippingForm({
   collectOffered: boolean;
   collectChosen: boolean;
   onChooseCollect: () => void;
+  onChooseRegularDelivery: () => void;
 }) {
   const set =
     (key: keyof ShippingData) =>
@@ -1750,8 +1793,18 @@ function ShippingForm({
         {collectOffered && (
           <CollectOption chosen={collectChosen} onChoose={onChooseCollect} />
         )}
-        {/* With collection chosen, "we'll arrange delivery" would contradict it. */}
-        {!(collectChosen && delivery.zone === "manual") && (
+        {collectOffered && hasDestination && delivery.zone === "manual" ? (
+          // No delivery options here, so the normal choice is its own option: collection
+          // is never the only way through.
+          <ChoiceCard
+            name="deliveryOption"
+            value="arranged"
+            checked={!collectChosen}
+            onChoose={onChooseRegularDelivery}
+            title={DELIVERY_LINE_LABEL}
+            detail={delivery.free ? MANUAL_ZONE_FREE_NOTE : MANUAL_ZONE_NOTE}
+          />
+        ) : (
           <DeliverySection
             hasDestination={hasDestination}
             delivery={
@@ -1821,6 +1874,7 @@ function PaystackPaymentStep({
   method,
   onMethodChange,
   directOffered,
+  onlineBlocked,
   total,
   email,
   onBack,
@@ -1831,6 +1885,7 @@ function PaystackPaymentStep({
   method: PaymentMethod;
   onMethodChange: (m: PaymentMethod) => void;
   directOffered: boolean;
+  onlineBlocked: boolean;
   total: number;
   email: string;
   onBack: () => void;
@@ -1845,10 +1900,16 @@ function PaystackPaymentStep({
       >
         Payment
       </h2>
-      <p className="mt-2 flex items-center gap-1.5 text-sm text-muted-foreground">
-        <Lock aria-hidden className="size-4" /> Payments are processed securely
-        by Paystack.
-      </p>
+      {onlineBlocked ? (
+        <p role="note" className="mt-2 text-sm text-muted-foreground">
+          {PRIVATE.zeroTotalOnline}
+        </p>
+      ) : (
+        <p className="mt-2 flex items-center gap-1.5 text-sm text-muted-foreground">
+          <Lock aria-hidden className="size-4" /> Payments are processed securely
+          by Paystack.
+        </p>
+      )}
 
       <div className="mt-6 flex flex-wrap items-end justify-between gap-4 bg-background p-5">
         <div>
@@ -1874,7 +1935,12 @@ function PaystackPaymentStep({
           Pay with
         </legend>
         <div className="space-y-2">
-          {(directOffered ? [...PAYMENT_METHODS, DIRECT_METHOD] : PAYMENT_METHODS).map((m) => {
+          {(onlineBlocked
+            ? [DIRECT_METHOD]
+            : directOffered
+              ? [...PAYMENT_METHODS, DIRECT_METHOD]
+              : PAYMENT_METHODS
+          ).map((m) => {
             const checked = method === m.id;
             return (
               <label
