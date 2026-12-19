@@ -44,6 +44,8 @@ export type Product = {
    *      = discounted(base) − tier_discount + (discounted(sku) − discounted(base))
    */
   skuPrice?: number
+  /** Cart line: label of the chosen size, so a later price change can be followed by size. */
+  variantLabel?: string
   /** Minimum order quantity (default 1). */
   moq?: number
   /** Optional quantity promotions: absolute ₦ off after general % is applied. */

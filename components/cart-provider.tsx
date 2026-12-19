@@ -28,8 +28,15 @@ import {
   hasBlockingStockIssues,
   type StockAvailability,
 } from "@/lib/supabase/cart-stock"
+import { fetchLivePrices } from "@/lib/supabase/cart-prices"
+import {
+  applyLivePrices,
+  cartUnitPrice,
+  mergePriceChanges,
+  type PriceChange,
+} from "@/lib/cart-prices"
 
-export type { CartItem }
+export type { CartItem, PriceChange }
 
 type CartContextValue = {
   items: CartItem[]
@@ -42,6 +49,9 @@ type CartContextValue = {
   stockById: Record<string, StockAvailability>
   hasStockIssues: boolean
   stockChecking: boolean
+  /** Lines whose price changed since the shopper added them (until dismissed). */
+  priceChanges: PriceChange[]
+  dismissPriceChanges: () => void
   openCart: () => void
   closeCart: () => void
   /** Add product; optional quantity (defaults to product MOQ on first add, +1 when already in cart). */
@@ -49,7 +59,8 @@ type CartContextValue = {
   removeItem: (id: string) => void
   updateQuantity: (id: string, quantity: number) => void
   clearCart: () => void
-  refreshAvailability: () => Promise<boolean>
+  /** Re-reads live stock and prices. `blocked`: stock problems; `pricesChanged`: a price moved. */
+  refreshAvailability: () => Promise<{ blocked: boolean; pricesChanged: boolean }>
 }
 
 const CartContext = createContext<CartContextValue | null>(null)
@@ -87,6 +98,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [isOpen, setIsOpen] = useState(false)
   const [stockById, setStockById] = useState<Record<string, StockAvailability>>({})
   const [stockChecking, setStockChecking] = useState(false)
+  const [priceChanges, setPriceChanges] = useState<PriceChange[]>([])
   const syncReady = useRef(false)
   const itemsRef = useRef(items)
   itemsRef.current = items
@@ -95,28 +107,47 @@ export function CartProvider({ children }: { children: ReactNode }) {
     const current = itemsRef.current
     if (!current.length) {
       setStockById({})
-      return false
+      return { blocked: false, pricesChanged: false }
     }
     setStockChecking(true)
     try {
-      const live = await fetchLiveStock(current.map(i => i.id))
-      const evaluated = evaluateCartStock(current, live)
+      const ids = current.map(i => i.id)
+      const [live, livePrices] = await Promise.all([
+        fetchLiveStock(ids),
+        // A failed price read keeps stored prices; the order route still charges live ones.
+        fetchLivePrices(ids).catch(() => ({} as Record<string, Product>)),
+      ])
+      const priced = applyLivePrices(current, livePrices)
+      const dirty = new Set(priced.dirty)
+
+      const evaluated = evaluateCartStock(priced.items, live)
       const statusById: Record<string, StockAvailability> = {}
       for (const row of evaluated) statusById[row.productId] = row
 
       // Clamp qty when limited (keep OOS lines so the user can see / remove them)
-      const nextItems = current.map(item => {
+      const nextItems = priced.items.map(item => {
         const status = statusById[item.id]
         if (!status) return item
         let nextQty = item.quantity
         if (!status.unavailable && status.exceeds) {
           nextQty = Math.max(1, status.available)
-          if (session && nextQty !== item.quantity) {
-            void upsertCartItem(item, nextQty)
-          }
         }
-        return { ...item, stock: status.stock, quantity: nextQty }
+        const next = { ...item, stock: status.stock, quantity: nextQty }
+        if (nextQty !== item.quantity) {
+          next.price = cartUnitPrice(next, nextQty)
+          dirty.add(item.id)
+        }
+        return next
       })
+
+      if (session) {
+        for (const item of nextItems) {
+          if (dirty.has(item.id)) void upsertCartItem(item, item.quantity)
+        }
+      }
+      if (priced.changes.length) {
+        setPriceChanges(prev => mergePriceChanges(prev, priced.changes))
+      }
 
       const afterClamp = evaluateCartStock(nextItems, live)
       const map: Record<string, StockAvailability> = {}
@@ -124,11 +155,16 @@ export function CartProvider({ children }: { children: ReactNode }) {
       setStockById(map)
       setItems(nextItems)
 
-      return hasBlockingStockIssues(afterClamp)
+      return {
+        blocked: hasBlockingStockIssues(afterClamp),
+        pricesChanged: priced.changes.length > 0,
+      }
     } finally {
       setStockChecking(false)
     }
   }, [session])
+
+  const dismissPriceChanges = useCallback(() => setPriceChanges([]), [])
 
   // Hydrate from Supabase when signed in; guest cart only while signed out
   useEffect(() => {
@@ -232,6 +268,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const removeItem = useCallback((id: string) => {
     setItems((prev) => prev.filter((item) => item.id !== id))
+    setPriceChanges(prev => prev.filter(c => c.id !== id))
     setStockById(prev => {
       const next = { ...prev }
       delete next[id]
@@ -295,6 +332,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setItems([])
     setLastAdded(null)
     setStockById({})
+    setPriceChanges([])
     if (session) void clearCartItems()
     else writeGuestCart([])
   }, [session])
@@ -340,6 +378,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
       stockById,
       hasStockIssues,
       stockChecking,
+      priceChanges,
+      dismissPriceChanges,
       openCart,
       closeCart,
       addItem,
@@ -350,7 +390,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     }),
     [
       items, count, subtotal, lastAdded, isOpen, loading, stockById, hasStockIssues, stockChecking,
-      openCart, closeCart, addItem, removeItem, updateQuantity, clearCart, refreshAvailability,
+      priceChanges, dismissPriceChanges, openCart, closeCart, addItem, removeItem, updateQuantity, clearCart, refreshAvailability,
     ],
   )
 

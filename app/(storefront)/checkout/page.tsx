@@ -46,6 +46,7 @@ import {
   REWARD_CATALOG,
 } from "@/lib/supabase/rewards";
 import type { StockAvailability } from "@/lib/supabase/cart-stock";
+import { CartPriceNotice } from "@/components/cart-price-notice";
 
 function splitName(fullName: string): { firstName: string; lastName: string } {
   const parts = fullName.trim().split(/\s+/).filter(Boolean);
@@ -958,7 +959,15 @@ export default function CheckoutPage() {
     setPaying(true);
     setPayError("");
     try {
-      const blocked = await refreshAvailability();
+      const { blocked, pricesChanged } = await refreshAvailability();
+      if (pricesChanged && !blocked) {
+        // Never send the shopper to Paystack with a total they haven't seen.
+        setPayError(
+          "Some prices changed since you added these items. Check your new total, then pay again.",
+        );
+        setPaying(false);
+        return;
+      }
       if (blocked) {
         setPayError(
           "Some items are out of stock or limited. Update your cart and try again.",
@@ -2012,6 +2021,7 @@ function OrderSummary({
             </h2>
           </div>
         )}
+        <CartPriceNotice className="mb-4" />
         {hasStockIssues && (
           <p className="mb-4 border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
             Some items are unavailable or limited. Remove them or reduce

@@ -5,6 +5,7 @@ import Image from "next/image"
 import Link from "next/link"
 import { Minus, Plus, ShoppingBag, Trash2 } from "lucide-react"
 import { useCart } from "@/components/cart-provider"
+import { CartPriceNotice } from "@/components/cart-price-notice"
 import { Sheet } from "@/components/ui/sheet"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Money } from "@/components/ui/price"
@@ -34,6 +35,7 @@ export function CartDrawer() {
   const footer =
     items.length > 0 ? (
       <div className="space-y-3">
+        <CartPriceNotice />
         {hasStockIssues && (
           <p id="cart-stock-alert" role="alert" className="border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
             {stockChecking ? "Checking stock…" : "Some items are out of stock or limited. Update your cart before checkout."}

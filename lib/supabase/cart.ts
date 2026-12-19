@@ -12,6 +12,7 @@ type CartSnapshot = {
   price: number
   listPrice?: number
   skuPrice?: number
+  variantLabel?: string
   discountPct?: number
   moq?: number
   priceTiers?: Product["priceTiers"]
@@ -39,6 +40,7 @@ function toSnapshot(product: Product): CartSnapshot {
     price: product.price,
     listPrice: product.listPrice ?? product.price,
     skuPrice: product.skuPrice ?? product.listPrice ?? product.price,
+    variantLabel: product.variantLabel,
     discountPct: product.discountPct,
     moq: product.moq,
     priceTiers: product.priceTiers,

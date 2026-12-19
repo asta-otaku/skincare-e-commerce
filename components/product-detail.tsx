@@ -107,6 +107,7 @@ export function ProductDetail({ product, hideBenefits = false }: { product: Prod
       ...product,
       listPrice: basePrice,
       skuPrice,
+      variantLabel: variant?.label,
       price: basePrice,
       name: variant ? `${product.name} — ${variant.label}` : product.name,
     }

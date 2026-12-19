@@ -31,7 +31,7 @@ function mapItems(raw: unknown): DealItem[] {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function rowToDeal(row: any): Deal {
+export function rowToDeal(row: any): Deal {
   const items = mapItems(row.items)
   const originalPrice = Number(row.original_price ?? 0) || items.reduce((s, i) => s + i.price, 0)
   const discountPct = Math.min(100, Math.max(0, Number(row.discount_pct ?? 0)))
