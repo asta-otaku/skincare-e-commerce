@@ -7,14 +7,12 @@ import { extractFirstName } from "@/lib/auth"
 
 export type NotificationPrefs = {
   newsletter: boolean
-  orderUpdates: boolean
   newProducts: boolean
   saleAlerts: boolean
 }
 
 export const DEFAULT_PREFS: NotificationPrefs = {
   newsletter: false,
-  orderUpdates: true,
   newProducts: false,
   saleAlerts: true,
 }
@@ -51,7 +49,6 @@ function parsePrefs(raw: unknown): NotificationPrefs {
     // The stored newsletter flag is not trusted (accounts older than 038 have true stored
     // without ever joining). The settings page asks the server for the real list state.
     newsletter: DEFAULT_PREFS.newsletter,
-    orderUpdates: typeof o.orderUpdates === "boolean" ? o.orderUpdates : DEFAULT_PREFS.orderUpdates,
     newProducts: typeof o.newProducts === "boolean" ? o.newProducts : DEFAULT_PREFS.newProducts,
     saleAlerts: typeof o.saleAlerts === "boolean" ? o.saleAlerts : DEFAULT_PREFS.saleAlerts,
   }

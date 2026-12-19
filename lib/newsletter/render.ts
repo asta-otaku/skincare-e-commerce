@@ -87,7 +87,7 @@ export function buildCampaignMessage(draft: CampaignDraft, to: string, unsubscri
 export function buildWelcomeMessage(opts: { to: string; promoCode: string; unsubscribeToken: string }) {
   return {
     to: opts.to,
-    subject: "Your 10% off code — HAYDA SKINCo.",
+    subject: "Your 10% off code from HAYDA SKINCo.",
     html: newsletterWelcomeHtml({
       promoCode: opts.promoCode,
       unsubscribeUrl: unsubscribePageUrl(opts.unsubscribeToken),

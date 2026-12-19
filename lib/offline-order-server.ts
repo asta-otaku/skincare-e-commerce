@@ -6,8 +6,13 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import { fulfillPaidOrder } from "@/lib/supabase/orders"
 import { emailLikePattern } from "@/lib/offline-order"
 
-/** `recovered`: the call reported an error but the order is paid, so who paid it is not known. */
-export type SettleResult = { ok: true; message?: string; recovered?: boolean } | { ok: false; message: string }
+/**
+ * `recovered`: the call reported an error but the order is paid, so who paid it is not known.
+ * `unknown`: the call failed and the order could not be read again, so whether it is paid is not known.
+ */
+export type SettleResult =
+  | { ok: true; message?: string; recovered?: boolean }
+  | { ok: false; message: string; unknown?: boolean }
 
 /**
  * One transaction: stock, paid, processing, points (the same RPC as Paystack). The reply can be
@@ -16,9 +21,37 @@ export type SettleResult = { ok: true; message?: string; recovered?: boolean } |
 export async function settlePaid(db: SupabaseClient, reference: string): Promise<SettleResult> {
   const result = await fulfillPaidOrder(db, reference)
   if (result.ok) return { ok: true, message: result.message }
-  const { data } = await db.from("orders").select("payment_status").eq("reference", reference).maybeSingle()
+  const { data, error } = await db.from("orders").select("payment_status").eq("reference", reference).maybeSingle()
+  if (error) {
+    console.error("[offline-order] settle re-read:", error.message)
+    return { ok: false, message: result.message ?? "", unknown: true }
+  }
   if (data?.payment_status === "paid") return { ok: true, recovered: true }
   return { ok: false, message: result.message ?? "" }
+}
+
+/**
+ * Marks the owner's payment record as settled: written once the order is paid, and the only thing that
+ * makes a record on a checkout order count (see hasTrustedOfflineRecord). Guarded on the record's own
+ * time stamp, so another request's record is never changed. Tries twice; false when it was not written.
+ */
+export async function writeSettledAt(
+  db: SupabaseClient,
+  id: string,
+  record: Record<string, unknown>,
+  markerKey: "recordedAt" | "receivedAt",
+): Promise<boolean> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { data, error } = await db
+      .from("orders")
+      .update({ offline_payment: { ...record, settledAt: new Date().toISOString() } })
+      .eq("id", id)
+      .filter(`offline_payment->>${markerKey}`, "eq", String(record[markerKey]))
+      .select("id")
+    if (!error) return Boolean(data?.length)
+    console.error("[offline-order] settledAt:", error.message)
+  }
+  return false
 }
 
 /** The account with this email (any capitalisation), or null. */

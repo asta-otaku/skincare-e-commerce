@@ -38,7 +38,11 @@ export async function POST(request: Request) {
       .eq("code", code)
       .maybeSingle()
 
-    if (error || !data) {
+    if (error) {
+      console.error("[promo] lookup:", error.message)
+      return invalid("Could not validate promo.", 500)
+    }
+    if (!data) {
       return invalid()
     }
 

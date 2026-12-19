@@ -3,6 +3,7 @@ import {
   contactNotifyHtml,
   deliveryFeePaidNotifyHtml,
   deliveryFeeRequestHtml,
+  directOrderSavedHtml,
   doublePaymentNotifyHtml,
   orderConfirmationHtml,
   orderFulfilledHtml,
@@ -12,6 +13,7 @@ import {
   wholesaleNotifyHtml,
   type OrderEmailItem,
 } from "./templates"
+import { PRIVATE_CODE_MESSAGES } from "@/lib/private-codes"
 import { buildCampaignMessage, buildWelcomeMessage, type CampaignDraft } from "@/lib/newsletter/render"
 
 async function send(opts: {
@@ -62,8 +64,24 @@ export async function sendOrderConfirmation(opts: {
 }) {
   return send({
     to: opts.to,
-    subject: `Thank you for your order — ${opts.reference}`,
+    subject: `Thank you for your order: ${opts.reference}`,
     html: orderConfirmationHtml(opts),
+  })
+}
+
+export async function sendDirectOrderSaved(opts: {
+  to: string
+  name: string
+  reference: string
+  items: OrderEmailItem[]
+  total: number
+  deliveryLine?: string
+  whatsAppUrl?: string
+}) {
+  return send({
+    to: opts.to,
+    subject: PRIVATE_CODE_MESSAGES.directEmailSubject(opts.reference),
+    html: directOrderSavedHtml(opts),
   })
 }
 
@@ -74,10 +92,14 @@ export async function sendOrderShipped(opts: {
   items?: OrderEmailItem[]
   waybill?: string
   pickupTerminal?: string
+  /** An order the customer collects: ready to collect, not on its way. */
+  readyToCollect?: boolean
 }) {
   return send({
     to: opts.to,
-    subject: `Your order is on its way — ${opts.reference}`,
+    subject: opts.readyToCollect
+      ? PRIVATE_CODE_MESSAGES.readyToCollectSubject(opts.reference)
+      : `Your order is on its way: ${opts.reference}`,
     html: orderShippedHtml(opts),
   })
 }
@@ -87,10 +109,12 @@ export async function sendOrderFulfilled(opts: {
   name: string
   reference: string
   items?: OrderEmailItem[]
+  /** An order the customer collected: says collected, not delivered. */
+  collected?: boolean
 }) {
   return send({
     to: opts.to,
-    subject: `Delivered — ${opts.reference}`,
+    subject: opts.collected ? PRIVATE_CODE_MESSAGES.collectedSubject(opts.reference) : `Delivered: ${opts.reference}`,
     html: orderFulfilledHtml(opts),
   })
 }
@@ -182,7 +206,7 @@ export async function sendDeliveryFeeRequest(opts: {
 }) {
   return send({
     to: opts.to,
-    subject: `Delivery fee for your order — ${opts.reference}`,
+    subject: `Delivery fee for your order: ${opts.reference}`,
     html: deliveryFeeRequestHtml(opts),
   })
 }
@@ -190,7 +214,7 @@ export async function sendDeliveryFeeRequest(opts: {
 export async function sendDeliveryFeePaidNotify(opts: { reference: string; amountNgn: number; paymentReference: string }) {
   return send({
     to: emailTo(),
-    subject: `Delivery fee paid — ${opts.reference}`,
+    subject: `Delivery fee paid: ${opts.reference}`,
     html: deliveryFeePaidNotifyHtml(opts),
   })
 }

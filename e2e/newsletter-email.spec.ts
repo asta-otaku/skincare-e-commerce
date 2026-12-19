@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { sendCampaignEmail, sendNewsletterWelcome } from "../lib/email/send"
 import { newsletterWelcomeHtml } from "../lib/email/templates"
-import { sendCampaignBatch } from "../lib/newsletter/campaign"
+import { STALE_SENDING_MINUTES, sendCampaignBatch } from "../lib/newsletter/campaign"
 import { buildCampaignMessage, buildWelcomeMessage, renderCampaignHtml, EMPTY_CONTENT } from "../lib/newsletter/render"
 import { GET as unsubscribeGet } from "../app/api/newsletter/unsubscribe/route"
 import {
@@ -12,7 +12,7 @@ import {
   unsubscribeHeaders,
   unsubscribePageUrl,
 } from "../lib/newsletter/tokens"
-import { EMAIL_FOOTER } from "../lib/newsletter/words"
+import { ADMIN_WORDS, EMAIL_FOOTER } from "../lib/newsletter/words"
 
 /**
  * Every newsletter email carries an unsubscribe link and the one-click headers.
@@ -113,6 +113,8 @@ test.describe("what the senders hand to Resend", () => {
     const welcome = buildWelcomeMessage({ to: "ada@example.test", promoCode: "WELCOME10", unsubscribeToken: TOKEN })
     expect(welcome.html).toContain(`href="${unsubscribePageUrl(TOKEN)}"`)
     expect(welcome.headers).toEqual(unsubscribeHeaders(TOKEN))
+    expect(welcome.subject).toBe("Your 10% off code from HAYDA SKINCo.")
+    expect(welcome.subject).not.toMatch(/[—–]/)
     const message = buildCampaignMessage(campaign, "ada@example.test", TOKEN)
     expect(message.html).toContain(`href="${unsubscribePageUrl(TOKEN)}"`)
     expect(message.headers).toEqual(unsubscribeHeaders(TOKEN))
@@ -143,7 +145,10 @@ test.describe("what the senders hand to Resend", () => {
 })
 
 /** A database object with just the calls sendCampaignBatch makes. */
-function fakeDb(claimed: { email: string; unsubscribe_token: string | null; batch_key: string }[]) {
+function fakeDb(
+  claimed: { email: string; unsubscribe_token: string | null; batch_key: string }[],
+  opts: { releaseFails?: boolean } = {},
+) {
   const rpc: { name: string; args: Record<string, unknown> }[] = []
   const db = {
     from: () => ({
@@ -164,6 +169,7 @@ function fakeDb(claimed: { email: string; unsubscribe_token: string | null; batc
         const sent = results.filter(r => r.ok).length
         return { data: { status: "sending", sent, failed: results.length - sent, remaining: 0 }, error: null }
       }
+      if (name === "newsletter_release_batch" && opts.releaseFails) return { data: null, error: { message: "synthetic" } }
       return { data: 1, error: null }
     },
   }
@@ -222,7 +228,23 @@ test.describe("campaign batch sender", () => {
       const result = await sendCampaignBatch(db, "c1", "")
       expect(result.ok).toBe(false)
     })
-    expect(rpc.map(c => c.name)).toEqual(["newsletter_claim_batch"])
+    // Nothing is released or recorded; the progress is read only to word the advice.
+    expect(rpc.map(c => c.name)).toEqual(["newsletter_claim_batch", "newsletter_campaign_progress"])
+  })
+
+  test("the no answer advice depends on whether other addresses remain", () => {
+    expect(ADMIN_WORDS.noAnswer(10, true)).toContain("Resume carries on with the other addresses")
+    const last = ADMIN_WORDS.noAnswer(10, false)
+    expect(last).not.toContain("carries on")
+    expect(last).toContain("Press Resume in about 10 minutes.")
+  })
+
+  test("a refusal whose release fails says the batch is held, not that nothing was sent", async () => {
+    const { db } = fakeDb(rows, { releaseFails: true })
+    await withStubbedFetch(() => json({ name: "validation_error", statusCode: 422, message: "synthetic" }, 422), async () => {
+      const result = await sendCampaignBatch(db, "c1", "")
+      expect(result).toMatchObject({ ok: false, message: ADMIN_WORDS.notRecorded(STALE_SENDING_MINUTES) })
+    })
   })
 })
 

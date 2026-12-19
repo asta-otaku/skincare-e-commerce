@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react"
 import { ImagePlus, Mail, Plus, RefreshCw, X } from "lucide-react"
-import { getActiveSubscriberCount, listCampaigns, type CampaignRow } from "@/lib/supabase/newsletter"
+import { countSkipped, getActiveSubscriberCount, listCampaigns, type CampaignRow } from "@/lib/supabase/newsletter"
 import { uploadProductImage } from "@/lib/supabase/storage"
 import { EMPTY_CONTENT, readContent, renderCampaignHtml, type CampaignDraft } from "@/lib/newsletter/render"
 import { ADMIN_WORDS } from "@/lib/newsletter/words"
@@ -53,7 +53,7 @@ const errorText = (data: Record<string, unknown>, fallback: string) =>
 export default function AdminNewsletterPage() {
   const [campaigns, setCampaigns] = useState<CampaignRow[]>([])
   const [loading, setLoading] = useState(true)
-  const [active, setActive] = useState(0)
+  const [active, setActive] = useState<number | null>(null)
   const [editing, setEditing] = useState<CampaignRow | "new" | null>(null)
 
   const [reload, setReload] = useState(0)
@@ -129,7 +129,8 @@ export default function AdminNewsletterPage() {
                     <span className="mt-1 block text-xs font-light text-muted-foreground">
                       {c.status === "sent" && c.sent_at ? formatDate(c.sent_at) : formatDate(c.created_at)}
                       {c.status === "sent" && ` · ${ADMIN_WORDS.sent(c.sent_count)}`}
-                      {c.failed_count > 0 && ` · ${ADMIN_WORDS.failed(c.failed_count)}`}
+                      {c.failed_count > c.skipped_count && ` · ${ADMIN_WORDS.failed(c.failed_count - c.skipped_count)}`}
+                      {c.skipped_count > 0 && ` · ${ADMIN_WORDS.skipped(c.skipped_count)}`}
                     </span>
                   </span>
                   <span className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">{ADMIN_WORDS.status[c.status]}</span>
@@ -149,7 +150,7 @@ function Composer({
   onClose,
 }: {
   campaign: CampaignRow | null
-  active: number
+  active: number | null
   onClose: () => void
 }) {
   const [id, setId] = useState<string | null>(campaign?.id ?? null)
@@ -164,6 +165,8 @@ function Composer({
       ? { status: "sent", sent: campaign.sent_count, failed: campaign.failed_count, remaining: 0 }
       : null,
   )
+  // Part of progress.failed: addresses that unsubscribed after the send started.
+  const [skipped, setSkipped] = useState(campaign?.skipped_count ?? 0)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [busy, setBusy] = useState<"save" | "test" | "upload" | null>(null)
   const [sending, setSending] = useState(false)
@@ -183,6 +186,8 @@ function Composer({
       const res = await fetch(`/api/admin/newsletter/progress?id=${campaign.id}`).catch(() => null)
       const data = res && res.ok ? ((await res.json().catch(() => null)) as { progress?: Progress } | null) : null
       if (!cancelled && data?.progress) setProgress(data.progress)
+      const skippedNow = await countSkipped(campaign.id)
+      if (!cancelled) setSkipped(skippedNow)
     })()
     return () => {
       cancelled = true
@@ -219,6 +224,10 @@ function Composer({
   }
 
   async function askToSend() {
+    if (active === null) {
+      setNotice({ kind: "error", text: ADMIN_WORDS.countFailed })
+      return
+    }
     if (active === 0) {
       setNotice({ kind: "error", text: ADMIN_WORDS.nothingToSend })
       return
@@ -246,12 +255,14 @@ function Composer({
         if (d?.progress) {
           setProgress(d.progress)
           setStatus(d.progress.status)
+          setSkipped(await countSkipped(campaignId))
         }
         break
       }
       const next = r.data.progress as Progress
       setProgress(next)
       setStatus(next.status)
+      setSkipped(await countSkipped(campaignId))
       const held = typeof r.data.notice === "string" ? r.data.notice : null
       if (held) setNotice({ kind: "info", text: held })
       const done = next.sent + next.failed
@@ -373,7 +384,10 @@ function Composer({
                 </>
               )}
               {status === "sent" && <p>{ADMIN_WORDS.sent(progress.sent)}</p>}
-              {progress.failed > 0 && <p className="text-destructive">{ADMIN_WORDS.failed(progress.failed)}</p>}
+              {progress.failed > skipped && (
+                <p className="text-destructive">{ADMIN_WORDS.failed(progress.failed - skipped)}</p>
+              )}
+              {skipped > 0 && <p className="text-muted-foreground">{ADMIN_WORDS.skipped(skipped)}</p>}
             </div>
           )}
 
@@ -385,13 +399,23 @@ function Composer({
               <button type="button" onClick={() => void sendTest()} disabled={busy !== null || sending} className={buttonClass}>
                 <Mail className="size-3.5" /> {busy === "test" ? "Sending…" : ADMIN_WORDS.sendTest}
               </button>
-              <button type="button" onClick={() => void askToSend()} disabled={busy !== null || sending} className={primaryClass}>
-                {ADMIN_WORDS.send(active)}
+              <button
+                type="button"
+                onClick={() => void askToSend()}
+                disabled={busy !== null || sending || active === null}
+                className={primaryClass}
+              >
+                {active === null ? ADMIN_WORDS.sendUncounted : ADMIN_WORDS.send(active)}
               </button>
             </div>
           )}
+          {!locked && active === null && (
+            <p role="alert" className="border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+              {ADMIN_WORDS.countFailed}
+            </p>
+          )}
 
-          {confirming && (
+          {confirming && active !== null && (
             <div role="dialog" aria-modal="false" aria-label={ADMIN_WORDS.confirm(active)} className="space-y-3 border border-foreground p-4">
               <label className="flex flex-col gap-2 text-sm">
                 <span>{ADMIN_WORDS.confirm(active)}</span>

@@ -343,13 +343,21 @@ function NoteBox({
 }
 
 const MANUAL_ZONE_NOTE =
-  "We’ll contact you after your order to arrange delivery and share the fee — nothing is charged for delivery now.";
+  "We’ll contact you after your order to arrange delivery and share the fee. Nothing is charged for delivery now.";
 const MANUAL_ZONE_FREE_NOTE =
   "Your order qualifies for free delivery. We’ll contact you after your order to arrange it.";
 
 /** "Free delivery on orders above ₦50,000." (the threshold for this address, during a sale) */
 function freeDeliveryOffer(aboveNgn: number): string {
   return `Free delivery on orders above ${formatPrice(aboveNgn)}.`;
+}
+
+/** What the manual zone says: arranged after the order, free when it qualifies, else where it becomes free. */
+function manualZoneNote(delivery: Pick<DeliveryState, "free" | "freeAboveNgn">): string {
+  if (delivery.free) return MANUAL_ZONE_FREE_NOTE;
+  return delivery.freeAboveNgn != null
+    ? `${MANUAL_ZONE_NOTE} ${freeDeliveryOffer(delivery.freeAboveNgn)}`
+    : MANUAL_ZONE_NOTE;
 }
 
 /** One delivery choice as a radio card (used next to the zone's own options). */
@@ -451,10 +459,7 @@ function DeliverySection({
   }
   if (delivery.zone === "manual") {
     return (
-      <NoteBox>
-        {delivery.free ? MANUAL_ZONE_FREE_NOTE : MANUAL_ZONE_NOTE}
-        {!delivery.free && delivery.freeAboveNgn != null && <> {freeDeliveryOffer(delivery.freeAboveNgn)}</>}
-      </NoteBox>
+      <NoteBox>{manualZoneNote(delivery)}</NoteBox>
     );
   }
   if (delivery.options.length > 0) {
@@ -1802,7 +1807,7 @@ function ShippingForm({
             checked={!collectChosen}
             onChoose={onChooseRegularDelivery}
             title={DELIVERY_LINE_LABEL}
-            detail={delivery.free ? MANUAL_ZONE_FREE_NOTE : MANUAL_ZONE_NOTE}
+            detail={manualZoneNote(delivery)}
           />
         ) : (
           <DeliverySection

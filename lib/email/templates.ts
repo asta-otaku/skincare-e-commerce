@@ -1,5 +1,6 @@
 import { getSiteUrl } from "@/lib/site"
 import { OFFLINE_ORDER_MESSAGES } from "@/lib/offline-order"
+import { PRIVATE_CODE_MESSAGES } from "@/lib/private-codes"
 import { DELIVERY_EMAIL_LINE } from "@/lib/storefront-copy"
 import { EMAIL_FOOTER } from "@/lib/newsletter/words"
 
@@ -250,6 +251,13 @@ export function paragraph(html: string): string {
   </p>`
 }
 
+/** Escaped text with the first occurrence of `strong` in bold. */
+function emphasise(text: string, strong: string): string {
+  const html = escapeHtml(text)
+  const target = escapeHtml(strong)
+  return html.replace(target, `<strong style="color:${BRAND.ink};">${target}</strong>`)
+}
+
 export type OrderEmailItem = {
   name: string
   quantity: number
@@ -311,7 +319,11 @@ export function orderShippedHtml(opts: {
   items?: OrderEmailItem[]
   waybill?: string
   pickupTerminal?: string
+  /** An order the customer collects: says it is ready to collect, not on its way. */
+  readyToCollect?: boolean
 }): string {
+  const M = PRIVATE_CODE_MESSAGES
+  const collect = Boolean(opts.readyToCollect)
   const previewItems = (opts.items ?? []).slice(0, 3)
   const itemStrip =
     previewItems.length > 0
@@ -328,25 +340,73 @@ export function orderShippedHtml(opts: {
     : ""
 
   return layout(
-    "Your order is on its way",
-    `${statusPill("Shipped")}
+    collect ? M.readyToCollectHeading : "Your order is on its way",
+    `${statusPill(collect ? M.readyToCollectStatus : "Shipped")}
      <h2 style="margin:16px 0 12px;font-size:24px;line-height:1.25;font-weight:500;color:${BRAND.ink};">
        Hi ${escapeHtml(opts.name)}
      </h2>
      ${paragraph(
-       `Order <strong style="color:${BRAND.ink};">${escapeHtml(opts.reference)}</strong> has left our care.
+       collect
+         ? emphasise(M.readyToCollectLine(opts.reference), opts.reference)
+         : `Order <strong style="color:${BRAND.ink};">${escapeHtml(opts.reference)}</strong> has left our care.
         You’ll hear from us again when it’s delivered.`,
      )}
      ${gigBlock}
      ${itemStrip}
      ${ctaButton("Track in your account", shopUrl("/account/orders"))}`,
     {
-      preheader: `Your order ${opts.reference} is on its way. Packed with care and heading to you.`,
+      preheader: collect
+        ? M.readyToCollectPreheader(opts.reference)
+        : `Your order ${opts.reference} is on its way. Packed with care and heading to you.`,
       hero: heroBand({
-        eyebrow: "Shipping update",
-        title: "Your order is on its way",
-        subtitle: "Packed with care and heading to you.",
+        eyebrow: collect ? M.readyToCollectEyebrow : "Shipping update",
+        title: collect ? M.readyToCollectHeading : "Your order is on its way",
+        subtitle: collect ? M.readyToCollectSubtitle : "Packed with care and heading to you.",
       }),
+    },
+  )
+}
+
+/** Customer: an order paid directly is saved and waits for the payment to be recorded. */
+export function directOrderSavedHtml(opts: {
+  name: string
+  reference: string
+  items: OrderEmailItem[]
+  total: number
+  deliveryLine?: string
+  /** The WhatsApp link with the order's message; no button without it. */
+  whatsAppUrl?: string
+}): string {
+  const M = PRIVATE_CODE_MESSAGES
+  const label = (text: string) =>
+    `<td style="font-family:system-ui,-apple-system,sans-serif;font-size:12px;letter-spacing:0.14em;text-transform:uppercase;color:${BRAND.muted};padding:4px 0;">${escapeHtml(text)}</td>`
+  return layout(
+    M.directEmailHeading,
+    `${statusPill(M.directEmailStatus)}
+     <h2 style="margin:16px 0 12px;font-size:24px;line-height:1.25;font-weight:500;color:${BRAND.ink};">
+       ${escapeHtml(M.directEmailGreeting(opts.name))}
+     </h2>
+     <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin:0 0 8px;">
+       <tr>
+         ${label(M.directEmailOrderNumber)}
+         <td align="right" style="font-family:system-ui,-apple-system,sans-serif;font-size:14px;font-weight:600;color:${BRAND.ink};">${escapeHtml(opts.reference)}</td>
+       </tr>
+       <tr>
+         ${label(M.directEmailTotal)}
+         <td align="right" style="font-family:Georgia,serif;font-size:24px;font-weight:500;color:${BRAND.ink};">${naira(opts.total)}</td>
+       </tr>
+     </table>
+     <p style="margin:24px 0 8px;font-family:system-ui,-apple-system,sans-serif;font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:${BRAND.ink};font-weight:700;">
+       ${escapeHtml(M.directEmailItems)}
+     </p>
+     <table width="100%" cellpadding="0" cellspacing="0" role="presentation">${productRows(opts.items)}</table>
+     <div style="height:20px;"></div>
+     ${paragraph(escapeHtml(opts.deliveryLine ?? DELIVERY_EMAIL_LINE))}
+     ${paragraph(emphasise(M.directConfirmedBody(opts.reference), opts.reference))}
+     ${opts.whatsAppUrl ? ctaButton(M.whatsAppButton, opts.whatsAppUrl) : ""}`,
+    {
+      preheader: M.directEmailPreheader(opts.reference),
+      hero: heroBand({ eyebrow: M.directConfirmedTitle, title: M.directEmailHeading }),
     },
   )
 }
@@ -355,7 +415,11 @@ export function orderFulfilledHtml(opts: {
   name: string
   reference: string
   items?: OrderEmailItem[]
+  /** An order the customer collected: says collected, not delivered. */
+  collected?: boolean
 }): string {
+  const M = PRIVATE_CODE_MESSAGES
+  const collected = Boolean(opts.collected)
   const previewItems = (opts.items ?? []).slice(0, 3)
   const itemStrip =
     previewItems.length > 0
@@ -364,24 +428,30 @@ export function orderFulfilledHtml(opts: {
       : ""
 
   return layout(
-    "Order delivered",
-    `${statusPill("Delivered")}
+    collected ? M.collectedHeading : "Order delivered",
+    `${statusPill(collected ? M.collectedStatus : "Delivered")}
      <h2 style="margin:16px 0 12px;font-size:24px;line-height:1.25;font-weight:500;color:${BRAND.ink};">
-       It’s with you
+       ${collected ? escapeHtml(`Hi ${opts.name}`) : "It’s with you"}
      </h2>
      ${paragraph(
-       `Hi ${escapeHtml(opts.name)}, order <strong style="color:${BRAND.ink};">${escapeHtml(opts.reference)}</strong> has been marked as delivered.
-        We hope you love every product — leave a review from your account anytime.`,
+       collected
+         ? emphasise(M.collectedLine(opts.reference), opts.reference)
+         : `Hi ${escapeHtml(opts.name)}, order <strong style="color:${BRAND.ink};">${escapeHtml(opts.reference)}</strong> has been marked as delivered.
+        We hope you love every product. Leave a review from your account anytime.`,
      )}
      ${itemStrip}
      ${ctaButton("Leave a review", shopUrl("/account/reviews"))}`,
     {
-      preheader: `Order ${opts.reference} delivered`,
-      hero: heroBand({
-        eyebrow: "Delivered",
-        title: "Rewards unlocked",
-        subtitle: "Your skincare has arrived. Make it yours.",
-      }),
+      preheader: collected ? M.collectedLine(opts.reference) : `Order ${opts.reference} delivered`,
+      hero: heroBand(
+        collected
+          ? { eyebrow: M.collectedStatus, title: M.collectedHeading }
+          : {
+              eyebrow: "Delivered",
+              title: "Rewards unlocked",
+              subtitle: "Your skincare has arrived. Make it yours.",
+            },
+      ),
     },
   )
 }
@@ -406,7 +476,7 @@ export function welcomeHtml(opts: { name: string }): string {
        <tr>
          <td style="padding:20px 22px;">
            <p style="margin:0;font-family:system-ui,-apple-system,sans-serif;font-size:14px;line-height:1.65;color:${BRAND.ink};">
-             <strong>HAYDA Rewards</strong> — earn on every purchase, redeem for discounts and member perks.
+             <strong>HAYDA Rewards</strong>: earn on every purchase, redeem for discounts and member perks.
            </p>
          </td>
        </tr>
@@ -543,7 +613,7 @@ export function wholesaleNotifyHtml(opts: {
     ["Email", opts.email],
     ["Phone", opts.phone],
     ["Type", opts.type],
-    ["Volume", opts.volume || "—"],
+    ["Volume", opts.volume || "Not given"],
   ]
 
   const fieldRows = fields

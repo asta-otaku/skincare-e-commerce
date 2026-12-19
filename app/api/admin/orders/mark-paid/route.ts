@@ -19,7 +19,7 @@ import {
   checkAmountReceived,
   type OfflinePaymentMethod,
 } from "@/lib/offline-order"
-import { removePaidItemsFromCart, settlePaid } from "@/lib/offline-order-server"
+import { removePaidItemsFromCart, settlePaid, writeSettledAt } from "@/lib/offline-order-server"
 import { isPaystackConfigured, verifyTransaction } from "@/lib/paystack"
 
 const MAX_NGN = 100_000_000
@@ -137,17 +137,18 @@ export async function POST(request: Request) {
     const left = order.offline_payment as Record<string, unknown> | null
     const originalMethod: string | null =
       left && typeof left.previousMethod === "string" ? left.previousMethod : (order.payment_method ?? null)
+    const record = {
+      method: body.payment.method,
+      amountNgn: body.payment.amountNgn,
+      reference: body.payment.reference,
+      receivedAt: recordedAt,
+      recordedAt,
+      previousMethod: originalMethod,
+    }
     const { data: stamped, error: stampError } = await db
       .from("orders")
       .update({
-        offline_payment: {
-          method: body.payment.method,
-          amountNgn: body.payment.amountNgn,
-          reference: body.payment.reference,
-          receivedAt: recordedAt,
-          recordedAt,
-          previousMethod: originalMethod,
-        },
+        offline_payment: record,
         payment_method: body.payment.method,
         created_by: guard.userId,
       })
@@ -167,49 +168,61 @@ export async function POST(request: Request) {
     }
 
     const settled = await settlePaid(db, reference)
+    // Paid although the call failed and the order was paid by someone else meanwhile: who paid is not known.
+    let recoveredLate = false
 
     if (!settled.ok) {
       console.error("[admin-orders-mark-paid] fulfil:", settled.message)
+      // Whether it is paid is not known: keep the record, so a payment is never recorded twice or lost.
+      if (settled.unknown) return jsonError(M.paymentNotConfirmed, 500)
       const undone = await undoStamp(db, id, recordedAt, originalMethod, false)
       if (!undone) {
-        // Paystack paid it between the failure and the undo.
         const now = await readOrder(db, reference)
-        if (now?.payment_status === "paid") {
-          await undoStamp(db, id, recordedAt, originalMethod, true)
-          return jsonError(M.paidOnlineAtSameTime, 409)
-        }
+        recoveredLate = now?.payment_status === "paid"
       }
-      if (/insufficient stock/i.test(settled.message)) {
-        // Say which product, in checkout's words.
-        const items = Array.isArray(order.items) ? (order.items as Record<string, unknown>[]) : []
-        const { productsById, dealsById } = await loadPricingRows(
-          db,
-          items.map(i => ({ productId: String(i.productId ?? "") })),
-        )
-        const { problems } = priceOrderLines(
-          items.map(i => ({
-            productId: String(i.productId ?? ""),
-            name: String(i.name ?? ""),
-            category: String(i.category ?? ""),
-            quantity: Number(i.quantity) || 1,
-          })),
-          productsById,
-          dealsById,
-        )
-        if (problems.length) {
-          return jsonError(problems.join(". ") + ".", 409, { stockIssues: problems })
+      if (!recoveredLate) {
+        if (/insufficient stock/i.test(settled.message)) {
+          // Say which product, in checkout's words.
+          const items = Array.isArray(order.items) ? (order.items as Record<string, unknown>[]) : []
+          const { productsById, dealsById } = await loadPricingRows(
+            db,
+            items.map(i => ({ productId: String(i.productId ?? "") })),
+          )
+          const { problems } = priceOrderLines(
+            items.map(i => ({
+              productId: String(i.productId ?? ""),
+              name: String(i.name ?? ""),
+              category: String(i.category ?? ""),
+              quantity: Number(i.quantity) || 1,
+            })),
+            productsById,
+            dealsById,
+          )
+          if (problems.length) {
+            return jsonError(problems.join(". ") + ".", 409, { stockIssues: problems })
+          }
+          return jsonError(M.saveFailed, 409)
         }
-        return jsonError(M.saveFailed, 409)
+        return jsonError(M.saveFailed, 500)
       }
-      return jsonError(M.saveFailed, 500)
     }
 
+    const message = settled.ok ? settled.message : undefined
     // "Already paid": this request's call did not pay it, so the online payment stands.
     // Recovered (the call failed, yet the order is paid): ask Paystack who paid.
-    const online = settled.message === "Already paid" ? "yes" : settled.recovered ? await paidOnline(reference) : "no"
+    const online =
+      message === "Already paid"
+        ? "yes"
+        : recoveredLate || (settled.ok && settled.recovered)
+          ? await paidOnline(reference)
+          : "no"
     if (online === "yes") {
       await undoStamp(db, id, recordedAt, originalMethod, true)
       return jsonError(M.paidOnlineAtSameTime, 409)
+    }
+
+    if (!(await writeSettledAt(db, id, record, "recordedAt"))) {
+      console.error("[admin-orders-mark-paid] settledAt not written:", reference)
     }
 
     // The note is written only now, so a failed or undone attempt never writes or deletes one.
@@ -244,7 +257,7 @@ export async function POST(request: Request) {
       }
     }
 
-    if (body.sendEmail) after(() => sendOrderConfirmationIfNew(reference, settled.message))
+    if (body.sendEmail) after(() => sendOrderConfirmationIfNew(reference, message))
     after(() => revalidateStockForOrder(db, reference))
 
     return NextResponse.json({

@@ -12,7 +12,10 @@ import {
   privateCodeAdminLabel,
   privateCodeDiscountLabel,
   privateCodeWords,
+  statusEmailKind,
 } from "../lib/private-codes"
+import { directOrderSavedHtml, orderFulfilledHtml, orderShippedHtml } from "../lib/email/templates"
+import { OFFLINE_DELIVERY_PROVIDER } from "../lib/offline-order"
 import { DISPATCH_COLUMNS, dispatchCsv, dispatchGroup } from "../lib/dispatch"
 import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS, type Order } from "../lib/orders"
 
@@ -174,5 +177,69 @@ test.describe("what a private code lets an order do (the order route's gate)", (
     // Public codes (no private code) are unchanged, and the early check has no total.
     expect(checkPrivateCodeUse({ ...base, privateCode: null, totalNgn: 0 }).error).toBeNull()
     expect(checkPrivateCodeUse({ ...base, privateCode: discountOnly }).error).toBeNull()
+  })
+})
+
+test.describe("emails for orders the customer pays for or collects", () => {
+  const items = [{ name: "Test Serum", quantity: 2, price: 6_250, image: "/placeholder.svg" }]
+
+  test("the order saved email shows the order, total and how to pay, with no dashes", () => {
+    const html = directOrderSavedHtml({
+      name: "Test Customer",
+      reference: "HAY-TEST-1",
+      items,
+      total: 12_500,
+    })
+    expect(html).toContain("HAY-TEST-1")
+    expect(html).toContain("₦12,500")
+    expect(html).toContain("Test Serum")
+    expect(html).toContain("Your order is saved")
+    const text = html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ")
+    expect(text).toContain(
+      "Pay HAYDA SKINCo. directly and send your order number, HAY-TEST-1, with the payment. Your order is confirmed once your payment is recorded.",
+    )
+    expect(html).not.toMatch(/[—–]/)
+    expect(M.directEmailSubject("HAY-TEST-1")).toBe("Order HAY-TEST-1 saved: pay HAYDA SKINCo. directly")
+  })
+
+  test("the WhatsApp button is there only with a link", () => {
+    const base = { name: "Test Customer", reference: "HAY-TEST-1", items, total: 12_500 }
+    expect(directOrderSavedHtml(base)).not.toContain(M.whatsAppButton)
+    const html = directOrderSavedHtml({ ...base, whatsAppUrl: "https://wa.me/2340000000000?text=Hello" })
+    expect(html).toContain(M.whatsAppButton)
+    expect(html).toContain("https://wa.me/2340000000000?text=Hello")
+  })
+
+  test("which shipped or fulfilled email an order gets comes from its delivery snapshot", () => {
+    expect(statusEmailKind({ provider: "gig" })).toBe("normal")
+    expect(statusEmailKind({ provider: "rider" })).toBe("normal")
+    expect(statusEmailKind({ provider: "manual" })).toBe("normal")
+    expect(statusEmailKind(undefined)).toBe("normal")
+    expect(statusEmailKind(COLLECT_DELIVERY)).toBe("collect")
+    expect(statusEmailKind({ provider: OFFLINE_DELIVERY_PROVIDER, method: "pickup" })).toBe("none")
+    expect(statusEmailKind({ provider: OFFLINE_DELIVERY_PROVIDER, method: "rider" })).toBe("normal")
+    expect(statusEmailKind({ provider: OFFLINE_DELIVERY_PROVIDER, method: "courier" })).toBe("normal")
+  })
+
+  test("the shipped email for a collected order says ready to collect, not on its way", () => {
+    const collect = orderShippedHtml({ name: "Test Customer", reference: "HAY-TEST-1", items, readyToCollect: true })
+    expect(collect).toContain("Your order is ready to collect from HAYDA SKINCo.")
+    expect(collect).toContain("HAY-TEST-1")
+    expect(collect).not.toMatch(/on its way|heading to you|left our care/i)
+    expect(collect).not.toMatch(/[—–]/)
+    const normal = orderShippedHtml({ name: "Test Customer", reference: "HAY-TEST-1", items })
+    expect(normal).toContain("Your order is on its way")
+    expect(M.readyToCollectSubject("HAY-TEST-1")).toBe("Order HAY-TEST-1 is ready to collect")
+  })
+
+  test("the fulfilled email for a collected order says collected, not delivered", () => {
+    const collected = orderFulfilledHtml({ name: "Test Customer", reference: "HAY-TEST-1", items, collected: true })
+    const text = collected.replace(/<[^>]+>/g, "").replace(/\s+/g, " ")
+    expect(text).toContain("Order HAY-TEST-1 has been collected. Thank you for shopping with HAYDA SKINCo.")
+    expect(collected).not.toMatch(/delivered|arrived|with you/i)
+    expect(collected).not.toMatch(/[—–]/)
+    const normal = orderFulfilledHtml({ name: "Test Customer", reference: "HAY-TEST-1", items })
+    expect(normal).toContain("marked as delivered")
+    expect(M.collectedSubject("HAY-TEST-1")).toBe("Order HAY-TEST-1 has been collected")
   })
 })

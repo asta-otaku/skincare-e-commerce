@@ -405,12 +405,14 @@ export async function fulfillPaidOrder(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   client: any,
   reference: string,
-): Promise<{ ok: boolean; message?: string }> {
+): Promise<{ ok: boolean; message?: string; transient?: boolean }> {
   const { data, error } = await client.rpc("complete_order_payment", {
     p_reference: reference,
   })
 
-  if (error) return { ok: false, message: error.message }
+  // `transient`: the call itself failed (not a refusal the RPC returned), so trying again may work.
+  // A stock shortfall is raised as an error but is final: retrying cannot fix it.
+  if (error) return { ok: false, message: error.message, transient: !/insufficient stock/i.test(error.message) }
   if (data && typeof data === "object" && "ok" in data) {
     return { ok: Boolean(data.ok), message: data.message as string | undefined }
   }

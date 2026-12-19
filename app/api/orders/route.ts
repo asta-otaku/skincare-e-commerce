@@ -1,5 +1,5 @@
 import { SITE_HOLDING, holdingResponse } from "@/lib/holding"
-import { NextResponse } from "next/server"
+import { after, NextResponse } from "next/server"
 import { createClient } from "@/lib/supabase/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 import type { SupabaseClient } from "@supabase/supabase-js"
@@ -9,7 +9,8 @@ import {
   isPaystackConfigured,
   allowMockCheckout,
 } from "@/lib/paystack"
-import type { PaymentMethod } from "@/lib/orders"
+import type { DeliveryInfo, PaymentMethod } from "@/lib/orders"
+import { sendDirectOrderSavedEmail } from "@/lib/email/order"
 import { loadPricingRows, priceOrderLines } from "@/lib/order-pricing"
 import { type CheckoutItem } from "@/lib/supabase/orders"
 import { isGigConfigured, GigApiError } from "@/lib/gig/client"
@@ -614,6 +615,16 @@ export async function POST(request: Request) {
 
     // Paying HAYDA SKINCo. directly: no Paystack. The owner records the payment with Mark as paid.
     if (body.paymentMethod === DIRECT_PAYMENT_METHOD) {
+      after(() =>
+        sendDirectOrderSavedEmail({
+          to: shipping.email,
+          name: `${shipping.firstName} ${shipping.lastName}`.trim(),
+          reference,
+          items: pricedLines.map(l => ({ name: l.name, quantity: l.quantity, price: l.price, image: l.image })),
+          total,
+          delivery: delivery as DeliveryInfo,
+        }),
+      )
       return NextResponse.json({ direct: true, orderId: inserted.id, reference, total })
     }
 

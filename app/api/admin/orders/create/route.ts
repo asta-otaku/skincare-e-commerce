@@ -14,6 +14,7 @@ import {
   findCustomerIdByEmail,
   removePaidItemsFromCart,
   settlePaid,
+  writeSettledAt,
 } from "@/lib/offline-order-server"
 import { sendOrderConfirmationIfNew } from "@/lib/email/order"
 import { revalidateStockForOrder } from "@/lib/stock-revalidate"
@@ -208,6 +209,12 @@ export async function POST(request: Request) {
 
     const { customer } = body
     const reference = generateOrderReference()
+    const record = {
+      method: body.payment.method,
+      amountNgn: body.payment.amountNgn,
+      reference: body.payment.reference,
+      receivedAt: new Date().toISOString(),
+    }
     const insertOrder = () =>
       db
         .from("orders")
@@ -245,12 +252,7 @@ export async function POST(request: Request) {
           payment_method: body.payment.method,
           source: "admin",
           created_by: guard.userId,
-          offline_payment: {
-            method: body.payment.method,
-            amountNgn: body.payment.amountNgn,
-            reference: body.payment.reference,
-            receivedAt: new Date().toISOString(),
-          },
+          offline_payment: record,
           idempotency_key: body.idempotencyKey,
         })
         .select("id, reference")
@@ -285,7 +287,7 @@ export async function POST(request: Request) {
       }
     }
 
-    return await settle(db, body, { id: String(inserted.id), reference, total, paid: false }, userId)
+    return await settle(db, body, { id: String(inserted.id), reference, total, paid: false }, userId, record)
   } catch (err) {
     return errorResponse("admin-orders-create", err, OFFLINE_ORDER_MESSAGES.saveFailed)
   }
@@ -332,7 +334,13 @@ async function clearLeftover(db: Db, key: string): Promise<Response | null> {
 }
 
 /** One transaction: stock, paid, processing, points. Removes the row only if it is still unpaid. */
-async function settle(db: Db, body: Body, order: SavedOrder, userId: string | null): Promise<Response> {
+async function settle(
+  db: Db,
+  body: Body,
+  order: SavedOrder,
+  userId: string | null,
+  record: Record<string, unknown>,
+): Promise<Response> {
   const { id, reference, total } = order
   const result = await settlePaid(db, reference)
   let paid = result.ok
@@ -365,6 +373,9 @@ async function settle(db: Db, body: Body, order: SavedOrder, userId: string | nu
   }
 
   const message = result.ok ? result.message : undefined
+  if (!(await writeSettledAt(db, id, record, "receivedAt"))) {
+    console.error("[admin-orders-create] settledAt not written:", reference)
+  }
   if (userId) {
     await removePaidItemsFromCart(db, userId, body.items)
   }

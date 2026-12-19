@@ -8,6 +8,7 @@
  */
 import type { DeliveryInfo, PaymentMethod } from "@/lib/orders"
 import { formatPrice } from "@/lib/products"
+import { OFFLINE_DELIVERY_PROVIDER } from "@/lib/offline-order"
 
 export const PRIVATE_CODE_STATUSES = ["ok", "claimed", "used", "off", "expired", "invalid"] as const
 export type PrivateCodeStatus = (typeof PRIVATE_CODE_STATUSES)[number]
@@ -47,6 +48,29 @@ export const PRIVATE_CODE_MESSAGES = {
   emailCollect: "You'll collect your order from HAYDA SKINCo.",
   adminCollect: "The customer collects this order from you. Nothing to send.",
   adminWaitingForPayment: "Waiting for payment to HAYDA SKINCo.",
+  // "Order saved" email for an order paid directly
+  directEmailSubject: (reference: string) => `Order ${reference} saved: pay HAYDA SKINCo. directly`,
+  directEmailHeading: "Your order is saved",
+  directEmailGreeting: (name: string) => `Hi ${name}`,
+  directEmailStatus: "Awaiting payment",
+  directEmailOrderNumber: "Order number",
+  directEmailTotal: "Total",
+  directEmailItems: "Your items",
+  directEmailPreheader: (reference: string) =>
+    `Order ${reference} is saved. Pay HAYDA SKINCo. directly to confirm it.`,
+  // Shipped email for an order the customer collects
+  readyToCollectSubject: (reference: string) => `Order ${reference} is ready to collect`,
+  readyToCollectHeading: "Your order is ready to collect from HAYDA SKINCo.",
+  readyToCollectSubtitle: "Packed with care and waiting for you.",
+  readyToCollectStatus: "Ready to collect",
+  readyToCollectEyebrow: "Collection update",
+  readyToCollectLine: (reference: string) => `Order ${reference} is ready for you to collect.`,
+  collectedSubject: (reference: string) => `Order ${reference} has been collected`,
+  collectedHeading: "Order collected",
+  collectedStatus: "Collected",
+  collectedLine: (reference: string) =>
+    `Order ${reference} has been collected. Thank you for shopping with HAYDA SKINCo.`,
+  readyToCollectPreheader: (reference: string) => `Order ${reference} is ready to collect from HAYDA SKINCo.`,
   adminPrivateCodeFor: (who: string) => `Private code for ${who}`,
   // Owner's Codes page
   pageTitle: "Codes",
@@ -125,6 +149,20 @@ export function checkPrivateCodeUse(use: PrivateCodeUse): {
     return refuse(PRIVATE_CODE_MESSAGES.zeroTotalOnline)
   }
   return { error: null, collect, deliveryFeeNgn }
+}
+
+export type StatusEmailKind = "normal" | "collect" | "none"
+
+/**
+ * Which email marking an order shipped or fulfilled sends, from its delivery snapshot: "collect" for an
+ * order the customer collects from HAYDA SKINCo. (ready to collect, then collected, never on its way or
+ * delivered), "none" for an order the owner recorded as collected in person (the customer already has
+ * it), otherwise "normal".
+ */
+export function statusEmailKind(delivery: Pick<DeliveryInfo, "provider" | "method"> | null | undefined): StatusEmailKind {
+  if (delivery?.provider === COLLECT_DELIVERY.provider) return "collect"
+  if (delivery?.provider === OFFLINE_DELIVERY_PROVIDER && delivery.method === "pickup") return "none"
+  return "normal"
 }
 
 /** The one place emails are shaped: trimmed, lower case. Every write and every check goes through it. */

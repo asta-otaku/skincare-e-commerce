@@ -20,7 +20,11 @@ export const UNSUBSCRIBE_PAGE = {
 export const ACCOUNT_TOGGLE = {
   label: "Sales, news and events",
   desc: "Sale announcements, new arrivals and HAYDA SKINCo. events",
+  unreadable: "Couldn’t load your newsletter setting. Reload to try again.",
 }
+
+/** The error saved on a send row for an address that unsubscribed after it was claimed. */
+export const SKIPPED_UNSUBSCRIBED_ERROR = "No longer on the list."
 
 export const ADMIN_WORDS = {
   nav: "Newsletter",
@@ -44,14 +48,20 @@ export const ADMIN_WORDS = {
   sent: (n: number) => `Sent to ${n.toLocaleString("en-NG")}.`,
   status: { draft: "Draft", sending: "Sending", sent: "Sent" },
   refused: "The email service refused this batch, so nothing was sent. Press Resume to try again.",
-  noAnswer: (minutes: number) =>
-    `The email service didn't answer. This batch may already have gone out, so it is held for about ${minutes} minutes and then retried. Resume carries on with the other addresses meanwhile.`,
+  noAnswer: (minutes: number, othersRemain: boolean) =>
+    `The email service didn't answer. This batch may already have gone out, so it is held for about ${minutes} minutes and then retried. ` +
+    (othersRemain
+      ? "Resume carries on with the other addresses meanwhile."
+      : `Press Resume in about ${minutes} minutes.`),
   held: (left: number, minutes: number) =>
     `Everything else is done. ${left.toLocaleString("en-NG")} not sent yet: the last batch is held in case it already went out. Press Resume in about ${minutes} minutes.`,
   notRecorded: (minutes: number) =>
     `This batch could not be recorded, so it is held for about ${minutes} minutes and then retried. Resume carries on with the other addresses meanwhile.`,
   busy: "This batch is already being sent by another request. Wait a moment, then press Resume.",
   failed: (n: number) => `${n.toLocaleString("en-NG")} could not be sent`,
+  skipped: (n: number) => `${n.toLocaleString("en-NG")} skipped: unsubscribed`,
+  countFailed: "Could not count subscribers. Reload to try again.",
+  sendUncounted: "Send",
   nothingToSend: "Nothing to send: there are no active subscribers.",
   emptyHistory: "No emails sent yet.",
   draftSaved: "Draft saved.",

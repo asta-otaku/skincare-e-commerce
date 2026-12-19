@@ -119,6 +119,8 @@ export type Order = {
     amountNgn: number
     reference?: string
     receivedAt?: string
+    /** Written once the payment was settled; see hasTrustedOfflineRecord. */
+    settledAt?: string
   }
   createdAt: string
   updatedAt: string

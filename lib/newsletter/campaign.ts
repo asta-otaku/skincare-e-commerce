@@ -7,7 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import { ValidationError, stringField } from "@/lib/api-guard"
 import { emailFrom, getResend } from "@/lib/email/client"
 import { buildCampaignMessage, readContent, type CampaignDraft } from "./render"
-import { ADMIN_WORDS } from "./words"
+import { ADMIN_WORDS, SKIPPED_UNSUBSCRIBED_ERROR } from "./words"
 
 /** Resend's batch endpoint takes at most 100 emails per call. */
 export const BATCH_SIZE = 100
@@ -111,6 +111,16 @@ export async function countActiveSubscribers(db: SupabaseClient): Promise<number
 
 type SendResult = { email: string; ok: boolean; resend_id?: string; error?: string }
 
+/**
+ * The answer when Resend gave none: the batch is held. Whether addresses remain beyond it decides the
+ * advice, so the progress is read (when it can't be, the advice that is true either way is given).
+ */
+async function noAnswer(db: SupabaseClient, campaignId: string, heldCount: number): Promise<BatchResult> {
+  const progress = await getProgress(db, campaignId)
+  const othersRemain = progress !== null && progress.remaining > heldCount
+  return { ok: false, status: 502, message: ADMIN_WORDS.noAnswer(STALE_SENDING_MINUTES, othersRemain) }
+}
+
 async function finish(db: SupabaseClient, campaignId: string, results: SendResult[]): Promise<BatchResult> {
   const { data, error } = await db.rpc("newsletter_finish_batch", {
     p_campaign: campaignId,
@@ -188,7 +198,7 @@ export async function sendCampaignBatch(
   // A null token means the address is no longer active (it unsubscribed since it was claimed).
   const toSend = rows.filter(r => {
     if (r.unsubscribe_token) return true
-    results.push({ email: r.email, ok: false, error: "No longer on the list." })
+    results.push({ email: r.email, ok: false, error: SKIPPED_UNSUBSCRIBED_ERROR })
     return false
   })
 
@@ -210,7 +220,7 @@ export async function sendCampaignBatch(
       })
     } catch (err) {
       console.error("[newsletter] batch send threw:", err)
-      return { ok: false, status: 502, message: ADMIN_WORDS.noAnswer(STALE_SENDING_MINUTES) }
+      return noAnswer(db, campaignId, rows.length)
     }
 
     if (response.error || !response.data) {
@@ -237,12 +247,16 @@ export async function sendCampaignBatch(
           p_campaign: campaignId,
           p_batch_key: batchKey,
         })
-        if (error) console.error("[newsletter] release batch:", error.message)
+        if (error) {
+          // Still held as "sending": it is retried after the stale window, not by pressing Resume now.
+          console.error("[newsletter] release batch:", error.message)
+          return { ok: false, status: 502, message: ADMIN_WORDS.notRecorded(STALE_SENDING_MINUTES) }
+        }
         return { ok: false, status: 502, message: ADMIN_WORDS.refused }
       }
       // No answer, or a server error: the batch may or may not have gone out. The rows stay
       // "sending" and are retried with the same key after STALE_SENDING_MINUTES.
-      return { ok: false, status: 502, message: ADMIN_WORDS.noAnswer(STALE_SENDING_MINUTES) }
+      return noAnswer(db, campaignId, rows.length)
     }
 
     const failedAt = new Map<number, string>()

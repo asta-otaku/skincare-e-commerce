@@ -3,6 +3,7 @@
  * Writes and sends go through /api/admin/newsletter/*.
  */
 import { createAdminBrowserClient } from "@/lib/supabase/client"
+import { SKIPPED_UNSUBSCRIBED_ERROR } from "@/lib/newsletter/words"
 
 export type CampaignRow = {
   id: string
@@ -12,8 +13,24 @@ export type CampaignRow = {
   status: "draft" | "sending" | "sent"
   sent_count: number
   failed_count: number
+  /** Part of failed_count: addresses that unsubscribed after the send started. */
+  skipped_count: number
   created_at: string
   sent_at: string | null
+}
+
+/** How many addresses a campaign skipped because they unsubscribed after it started. Read from the owner's rows. */
+export async function countSkipped(campaignId: string): Promise<number> {
+  const supabase = createAdminBrowserClient()
+  if (!supabase) return 0
+  const { count, error } = await supabase
+    .from("newsletter_sends")
+    .select("email", { count: "exact", head: true })
+    .eq("campaign_id", campaignId)
+    .eq("status", "failed")
+    .eq("error", SKIPPED_UNSUBSCRIBED_ERROR)
+  if (error) console.error("[newsletter] skipped count:", error.message)
+  return count ?? 0
 }
 
 export async function listCampaigns(): Promise<CampaignRow[]> {
@@ -28,16 +45,22 @@ export async function listCampaigns(): Promise<CampaignRow[]> {
     console.error("[newsletter] campaigns:", error.message)
     return []
   }
-  return (data ?? []) as CampaignRow[]
+  const rows = (data ?? []) as Omit<CampaignRow, "skipped_count">[]
+  return Promise.all(
+    rows.map(async r => ({ ...r, skipped_count: r.failed_count > 0 ? await countSkipped(r.id) : 0 })),
+  )
 }
 
-/** Exact number of people who would get an email sent now. */
-export async function getActiveSubscriberCount(): Promise<number> {
+/** Exact number of people who would get an email sent now; null when it could not be counted. */
+export async function getActiveSubscriberCount(): Promise<number | null> {
   const supabase = createAdminBrowserClient()
-  if (!supabase) return 0
+  if (!supabase) return null
   const { count, error } = await supabase
     .from("newsletter_active_subscribers")
     .select("id", { count: "exact", head: true })
-  if (error) console.error("[newsletter] active count:", error.message)
+  if (error) {
+    console.error("[newsletter] active count:", error.message)
+    return null
+  }
   return count ?? 0
 }

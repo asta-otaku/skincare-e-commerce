@@ -89,6 +89,8 @@ export const OFFLINE_ORDER_MESSAGES = {
   alreadyPaid: "This order is already paid.",
   orderChanged: "This order changed while you were on the page. Reload and try again.",
   cannotMarkPaid: "Only pending, unpaid orders can be marked as paid.",
+  paymentNotConfirmed:
+    "Could not confirm whether the payment was recorded. Reload this order and check it before trying again.",
   noteNotSaved: (note: string) => `Payment recorded, but the note wasn’t saved. Your note: ${note}`,
   paidOnlineAtSameTime:
     "The customer paid online at the same moment. This order is paid by Paystack, so don’t record the transfer. Return the transfer to the customer.",
@@ -112,6 +114,17 @@ export function checkAmountReceived(total: number, amount: number): string | nul
  */
 export function canMarkPaid(order: { status: string; paymentStatus: string }): boolean {
   return order.status === "pending" && ["pending", "unpaid", "failed"].includes(order.paymentStatus)
+}
+
+/**
+ * Whether the owner's payment record on an order can be trusted: orders the owner created always
+ * carry one, and a record on a checkout order counts only once it has `settledAt` (written when the
+ * payment was settled). `record` is the order's `offline_payment`. The one rule for the order page
+ * and the Paystack webhook's paid-twice notice.
+ */
+export function hasTrustedOfflineRecord(source: unknown, record: unknown): boolean {
+  if (source === "admin") return true
+  return Boolean(record && typeof record === "object" && (record as { settledAt?: unknown }).settledAt)
 }
 
 /**

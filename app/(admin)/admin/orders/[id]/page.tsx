@@ -14,7 +14,7 @@ import {
   type OrderStatus,
 } from "@/lib/orders"
 import { getOrderAdminNote, getOrderByReference, getPrivateCodeLabel } from "@/lib/supabase/orders"
-import { OFFLINE_ORDER_MESSAGES, canMarkPaid } from "@/lib/offline-order"
+import { OFFLINE_ORDER_MESSAGES, canMarkPaid, hasTrustedOfflineRecord } from "@/lib/offline-order"
 import { DIRECT_PAYMENT_METHOD, PRIVATE_CODE_MESSAGES } from "@/lib/private-codes"
 import { OrderItemThumb } from "@/components/order-item-thumb"
 import { allowedStatusTargets, requestStatusChange } from "@/components/admin-order-status"
@@ -44,7 +44,8 @@ const STATUS_TIMELINE: { status: OrderStatus; label: string; icon: React.Element
 ]
 
 /** The owner's payment record shows on orders the owner created and on paid orders, never on an unpaid one. */
-const hasOfflineRecord = (o: Order) => o.source === "admin" || (o.paymentStatus === "paid" && Boolean(o.offlinePayment))
+const hasOfflineRecord = (o: Order) =>
+  o.source === "admin" || (o.paymentStatus === "paid" && hasTrustedOfflineRecord(o.source, o.offlinePayment))
 
 export default function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)

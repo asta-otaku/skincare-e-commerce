@@ -8,6 +8,7 @@ import {
 } from "@/lib/paystack"
 import { fulfillPaidOrder } from "@/lib/supabase/orders"
 import { sendOrderConfirmationIfNew } from "@/lib/email/order"
+import { hasTrustedOfflineRecord } from "@/lib/offline-order"
 import { revalidateStockForOrder } from "@/lib/stock-revalidate"
 import { confirmDeliveryFeePayment, isFeePaymentReference } from "@/lib/delivery-fee"
 import { sendDeliveryFeePaidNotify, sendDoublePaymentNotify } from "@/lib/email/send"
@@ -69,7 +70,7 @@ export async function POST(request: Request) {
 
     const { data: order, error: orderError } = await db
       .from("orders")
-      .select("id, reference, total, payment_status, offline_payment")
+      .select("id, reference, total, payment_status, offline_payment, source")
       .eq("reference", reference)
       .maybeSingle()
 
@@ -112,6 +113,8 @@ export async function POST(request: Request) {
     const result = await fulfillPaidOrder(db, reference)
     if (!result.ok) {
       console.error("[webhook] fulfill:", result.message)
+      // The call failed: answer with an error so Paystack retries. A refusal the RPC returned is final.
+      if (result.transient) return NextResponse.json({ error: "Fulfil failed" }, { status: 500 })
     } else {
       after(() => sendOrderConfirmationIfNew(reference, result.message))
       after(() => revalidateStockForOrder(db, reference))
@@ -120,7 +123,7 @@ export async function POST(request: Request) {
         // When this call paid it, a stamp on the order is an owner request still running; it undoes itself.
         const { data: now, error: nowError } = await db
           .from("orders")
-          .select("id, reference, offline_payment")
+          .select("id, reference, offline_payment, source")
           .eq("reference", reference)
           .maybeSingle()
         if (nowError) {
@@ -144,14 +147,23 @@ export async function POST(request: Request) {
  * that updates the row sends the email, inside this request. If sending fails the flag is cleared and
  * this returns false, so the webhook answers with an error and Paystack retries. The order is not changed.
  */
+/** How long an unsettled owner record is treated as a request still running (matches the mark-paid takeover). */
+const UNSETTLED_RECORD_WAIT_MS = 5 * 60 * 1000
+
 async function notifyPaidTwice(
   db: NonNullable<ReturnType<typeof createAdminClient>>,
-  order: { id: unknown; reference: unknown; offline_payment: unknown },
+  order: { id: unknown; reference: unknown; offline_payment: unknown; source?: unknown },
   paystackReference: string,
   verified?: PaystackTransaction,
 ): Promise<boolean> {
   const offline = order.offline_payment as Record<string, unknown> | null
   if (!offline || typeof offline !== "object" || offline.doublePaidNotifiedAt) return true
+  // A record counts once settled (or the owner created the order), not while its request runs.
+  if (!hasTrustedOfflineRecord(order.source, offline)) {
+    // A fresh unsettled record may belong to a request that is about to settle it: ask Paystack to retry.
+    const recordedAt = typeof offline.recordedAt === "string" ? Date.parse(offline.recordedAt) : NaN
+    return !(Number.isFinite(recordedAt) && Date.now() - recordedAt < UNSETTLED_RECORD_WAIT_MS)
+  }
 
   try {
     const tx = verified ?? (await verifyTransaction(paystackReference))

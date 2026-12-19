@@ -408,27 +408,39 @@ export default function AccountSettingsPage() {
             <div className="space-y-3">
               {([
                 { key: "newsletter",   label: ACCOUNT_TOGGLE.label,     desc: ACCOUNT_TOGGLE.desc },
-                { key: "orderUpdates", label: "Order updates",           desc: "Shipping confirmations and delivery status" },
-              ] as const).map(({ key, label, desc }) => (
-                <label key={key} className="flex cursor-pointer items-start justify-between gap-4 border border-border p-4 hover:bg-secondary transition-colors">
+              ] as const).map(({ key, label, desc }) => {
+                // The newsletter toggle cannot be trusted until the list state has been read.
+                const unreadable = key === "newsletter" && onList === null
+                return (
+                <label
+                  key={key}
+                  className={cn(
+                    "flex items-start justify-between gap-4 border border-border p-4 transition-colors",
+                    unreadable ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-secondary",
+                  )}
+                >
                   <div>
                     <p className="text-sm font-medium">{label}</p>
                     <p className="text-xs font-light text-muted-foreground mt-0.5">{desc}</p>
+                    {unreadable && <p role="alert" className="mt-1.5 text-xs text-destructive">{ACCOUNT_TOGGLE.unreadable}</p>}
                   </div>
                   <div
+                    aria-disabled={unreadable}
                     onClick={() => {
-                      if (key === "newsletter" && onList === null) return
+                      if (unreadable) return
                       setPrefs(p => ({ ...p, [key]: !p[key] }))
                     }}
                     className={cn(
-                      "relative mt-0.5 h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 transition-all",
+                      "relative mt-0.5 h-5 w-9 shrink-0 rounded-full border-2 transition-all",
+                      unreadable ? "cursor-not-allowed" : "cursor-pointer",
                       prefs[key] ? "border-gold bg-gold" : "border-border bg-background",
                     )}
                   >
                     <span className={cn("absolute top-0.5 size-3 rounded-full bg-background transition-all", prefs[key] ? "left-3.5 bg-gold-foreground" : "left-0.5")} />
                   </div>
                 </label>
-              ))}
+                )
+              })}
             </div>
           </div>
           {prefsMsg && (
