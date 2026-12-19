@@ -16,6 +16,7 @@ import {
   OFFLINE_DELIVERY_PROVIDER,
   OFFLINE_ORDER_MESSAGES,
 } from "@/lib/offline-order"
+import { COLLECT_DELIVERY, DIRECT_PAYMENT_METHOD, PRIVATE_CODE_MESSAGES } from "@/lib/private-codes"
 
 export default function AccountOrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
@@ -81,6 +82,8 @@ export default function AccountOrderDetailPage({ params }: { params: Promise<{ i
 
   const status = ORDER_STATUS_META[order.status]
   const unpaid = order.paymentStatus === "pending"
+  // Paid to HAYDA SKINCo. directly: Paystack has no payment to confirm; the owner records it.
+  const direct = order.paymentMethod === DIRECT_PAYMENT_METHOD
   const delivery = order.shippingAddress.delivery
   const offlineMethod =
     delivery?.provider === OFFLINE_DELIVERY_PROVIDER
@@ -111,7 +114,13 @@ export default function AccountOrderDetailPage({ params }: { params: Promise<{ i
         </span>
       </div>
 
-      {unpaid && (
+      {unpaid && direct && order.status === "pending" && (
+        <div role="status" className="border border-border bg-secondary p-4">
+          <p className="text-sm font-light text-muted-foreground">{PRIVATE_CODE_MESSAGES.waitingForPayment}</p>
+        </div>
+      )}
+
+      {unpaid && !direct && (
         <div className="border border-border bg-secondary p-4 space-y-3">
           <p className="text-sm font-light text-muted-foreground">
             If Paystack already charged you, confirm the payment here to update this order and clear your cart.
@@ -209,6 +218,15 @@ export default function AccountOrderDetailPage({ params }: { params: Promise<{ i
           <p className="text-xs font-light text-muted-foreground">
             Home delivery within Ibadan. We’ll be in touch with the delivery details.
           </p>
+        </div>
+      )}
+
+      {order.shippingAddress.delivery?.provider === COLLECT_DELIVERY.provider && (
+        <div className="border border-border p-5 space-y-1 max-w-sm ml-auto">
+          <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
+            {PRIVATE_CODE_MESSAGES.collectTitle}
+          </p>
+          <p className="text-xs font-light text-muted-foreground">{PRIVATE_CODE_MESSAGES.emailCollect}</p>
         </div>
       )}
 

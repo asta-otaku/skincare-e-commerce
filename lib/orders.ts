@@ -2,7 +2,7 @@ import type { OrderSource } from "@/lib/offline-order"
 
 export type OrderStatus = "pending" | "processing" | "shipped" | "fulfilled" | "cancelled" | "refunded"
 export type PaymentStatus = "paid" | "pending" | "failed" | "refunded"
-export const PAYMENT_METHODS = ["card", "bank_transfer", "ussd", "mobile_money", "cash", "pos"] as const
+export const PAYMENT_METHODS = ["card", "bank_transfer", "ussd", "mobile_money", "cash", "pos", "direct"] as const
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number]
 
 export type OrderItem = {
@@ -17,7 +17,7 @@ export type OrderItem = {
 /** Delivery selection snapshot stored on the order (inside shipping_address JSON). */
 export type DeliveryInfo = {
   /** "rider" = the owner's own Ibadan rider. "flat" is legacy (orders before Dec 2026). */
-  provider: "manual" | "gig" | "rider" | "flat" | "offline"
+  provider: "manual" | "gig" | "rider" | "flat" | "offline" | "collect"
   /** "ibadan_flat" and "oyo_manual" are legacy zones kept for older orders. */
   zone?: "ibadan" | "gig" | "manual" | "ibadan_flat" | "oyo_manual"
   /** Manual zones: admin still needs to quote/arrange the delivery. */
@@ -108,6 +108,8 @@ export type Order = {
   status: OrderStatus
   paymentStatus: PaymentStatus
   paymentMethod: PaymentMethod
+  /** The promo code on the order, when there is one. */
+  promoCode?: string
   notes?: string
   /** Null for checkout orders; "admin" for orders the owner recorded (ORDER_SOURCES). */
   source?: OrderSource
@@ -314,4 +316,5 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   mobile_money:   "Mobile Money",
   cash:           "Cash",
   pos:            "POS",
+  direct:         "Paid to HAYDA SKINCo.",
 }

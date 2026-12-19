@@ -16,6 +16,7 @@ import {
   Gift,
   ChevronDown,
   X,
+  Banknote,
 } from "lucide-react";
 import { useCart } from "@/components/cart-provider";
 import { useUserAuth } from "@/components/user-auth-provider";
@@ -47,6 +48,13 @@ import {
 } from "@/lib/supabase/rewards";
 import type { StockAvailability } from "@/lib/supabase/cart-stock";
 import { CartPriceNotice } from "@/components/cart-price-notice";
+import {
+  COLLECT_OPTION_ID,
+  DIRECT_PAYMENT_METHOD,
+  PRIVATE_CODE_MESSAGES as PRIVATE,
+  normalizeEmail,
+} from "@/lib/private-codes";
+import { getWhatsAppNumber, whatsAppHref } from "@/lib/whatsapp";
 
 function splitName(fullName: string): { firstName: string; lastName: string } {
   const parts = fullName.trim().split(/\s+/).filter(Boolean);
@@ -292,9 +300,25 @@ type AppliedPromo = {
   discountPct: number;
   discountNgn: number;
   label: string;
+  /** A private code: belongs to `email`, unlocks paying HAYDA SKINCo. directly (and collection if `collect`). */
+  private?: boolean;
+  collect?: boolean;
+  email?: string;
 };
 
-type PaymentMethod = "card" | "bank_transfer" | "ussd" | "mobile_money";
+type PaymentMethod =
+  | "card"
+  | "bank_transfer"
+  | "ussd"
+  | "mobile_money"
+  | typeof DIRECT_PAYMENT_METHOD;
+
+const COLLECT_OPTION: DeliveryOption = {
+  id: COLLECT_OPTION_ID,
+  title: PRIVATE.collectTitle,
+  detail: PRIVATE.collectDetail,
+  feeNgn: 0,
+};
 
 /** A bordered informational note with a truck icon. */
 function NoteBox({
@@ -326,6 +350,37 @@ const MANUAL_ZONE_FREE_NOTE =
 /** "Free delivery on orders above ₦50,000." (the threshold for this address, during a sale) */
 function freeDeliveryOffer(aboveNgn: number): string {
   return `Free delivery on orders above ${formatPrice(aboveNgn)}.`;
+}
+
+/** "Collect from HAYDA SKINCo.": offered only while a private code that allows it is applied. */
+function CollectOption({ chosen, onChoose }: { chosen: boolean; onChoose: () => void }) {
+  return (
+    <label
+      className={cn(
+        "mb-2 flex min-h-16 cursor-pointer items-center gap-4 rounded-control border p-4 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring",
+        chosen
+          ? "border-navy bg-background ring-1 ring-navy"
+          : "border-input bg-background hover:border-navy",
+      )}
+    >
+      <input
+        type="radio"
+        name="deliveryOption"
+        value={COLLECT_OPTION.id}
+        checked={chosen}
+        onChange={onChoose}
+        className="size-4 accent-navy"
+        data-focus="custom"
+      />
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-medium">{COLLECT_OPTION.title}</span>
+        <span className="block text-sm text-muted-foreground">
+          {COLLECT_OPTION.detail}
+        </span>
+      </span>
+      <span className="shrink-0 text-sm font-medium tabular-nums">Free</span>
+    </label>
+  );
 }
 
 /** Delivery options block on the shipping step, by zone. */
@@ -484,6 +539,7 @@ export default function CheckoutPage() {
     refreshAvailability,
     removeItem,
     updateQuantity,
+    clearCart,
   } = useCart();
   const { session } = useUserAuth();
   const [step, setStep] = useState<Step>("shipping");
@@ -529,6 +585,10 @@ export default function CheckoutPage() {
   const [delivery, setDelivery] = useState<DeliveryState>(EMPTY_DELIVERY);
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("card");
+  // Chosen "Collect from HAYDA SKINCo."; counts only while a collect code is applied.
+  const [collectPick, setCollectPick] = useState(false);
+  // Set once an order paid directly is saved: shows the direct confirmation.
+  const [directOrder, setDirectOrder] = useState<string | null>(null);
 
   // Promo code + rewards code (one of each)
   const [promoInput, setPromoInput] = useState("");
@@ -554,18 +614,21 @@ export default function CheckoutPage() {
     discountNgn: number,
     label?: string | null,
     kind?: PromoKind,
+    privateCode?: { collect: boolean; email: string },
   ) {
     const normalized = code.trim().toUpperCase();
     const k = kind ?? promoKind(normalized);
-    const replaced =
-      appliedRef.current.find(
-        (p) => promoKind(p.code) === k && p.code !== normalized,
-      )?.code ?? null;
+    const replacedPromo = appliedRef.current.find(
+      (p) => promoKind(p.code) === k && p.code !== normalized,
+    );
+    const replaced = replacedPromo?.code ?? null;
+    if (replacedPromo?.private) forgetPrivateChoices();
     const next: AppliedPromo = {
       code: normalized,
       discountPct: Number(discountPct) || 0,
       discountNgn: Number(discountNgn) || 0,
       label: label ?? (k === "reward" ? "Rewards credit" : normalized),
+      ...(privateCode ? { private: true, ...privateCode } : {}),
     };
     const list = [
       ...appliedRef.current.filter((p) => promoKind(p.code) !== k),
@@ -576,6 +639,12 @@ export default function CheckoutPage() {
     setPromoInput("");
     setPromoError("");
     return replaced;
+  }
+
+  /** The collect and pay-directly choices end with the private code that allowed them. */
+  function forgetPrivateChoices() {
+    setCollectPick(false);
+    setPaymentMethod((m) => (m === DIRECT_PAYMENT_METHOD ? "card" : m));
   }
 
   // Live stock check when landing on checkout
@@ -859,18 +928,23 @@ export default function CheckoutPage() {
     setPromoError("");
     setRewardMsg(null);
     try {
+      // A private code belongs to one email, so the server needs it to check the code.
+      const email = normalizeEmail(shipping.email);
       const res = await fetch("/api/promo", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code }),
+        body: JSON.stringify({ code, email }),
       });
       const data = await res.json();
       if (!data.valid) {
         setPromoError(data.message ?? "Invalid promo code.");
         return;
       }
-      const kind: PromoKind =
-        data.kind === "reward" || data.kind === "promo"
+      // A private code takes the one regular-code place.
+      const isPrivate = data.kind === "private";
+      const kind: PromoKind = isPrivate
+        ? "promo"
+        : data.kind === "reward" || data.kind === "promo"
           ? data.kind
           : promoKind(String(data.code));
       const replaced = addPromo(
@@ -879,6 +953,7 @@ export default function CheckoutPage() {
         Number(data.discount_ngn || 0),
         kind === "reward" ? "Rewards credit" : data.code,
         kind,
+        isPrivate ? { collect: Boolean(data.collect), email } : undefined,
       );
       setRewardMsg(
         replaced
@@ -922,7 +997,25 @@ export default function CheckoutPage() {
     }
   }
 
+  /** Editing the email drops a private code (it was checked for the old one); Apply checks it again. */
+  function onShippingChange(next: ShippingData) {
+    const held = appliedRef.current.find((p) => p.private);
+    if (held && held.email !== normalizeEmail(next.email)) {
+      const list = appliedRef.current.filter((p) => !p.private);
+      appliedRef.current = list;
+      setAppliedPromos(list);
+      forgetPrivateChoices();
+      setPromoInput(held.code);
+      setPromoError(PRIVATE.needEmail);
+      setRewardMsg(null);
+    }
+    setShipping(next);
+  }
+
   function removePromo(code: string) {
+    if (appliedRef.current.find((p) => p.code === code)?.private) {
+      forgetPrivateChoices();
+    }
     const list = appliedRef.current.filter((p) => p.code !== code);
     appliedRef.current = list;
     setAppliedPromos(list);
@@ -938,19 +1031,33 @@ export default function CheckoutPage() {
       return sum;
     }, 0),
   );
-  const selectedOption =
-    delivery.options.find((o) => o.id === delivery.selectedId) ?? null;
+  // A private code for this email unlocks paying directly, and collection if the owner allowed it.
+  const privatePromo =
+    appliedPromos.find(
+      (p) => p.private && p.email === normalizeEmail(shipping.email),
+    ) ?? null;
+  const collectOffered = Boolean(privatePromo?.collect);
+  const collectChosen = collectOffered && collectPick;
+  const directOffered = Boolean(privatePromo);
+  const chosenMethod: PaymentMethod =
+    !directOffered && paymentMethod === DIRECT_PAYMENT_METHOD
+      ? "card"
+      : paymentMethod;
+  const selectedOption = collectChosen
+    ? COLLECT_OPTION
+    : (delivery.options.find((o) => o.id === delivery.selectedId) ?? null);
   const shippingCost = selectedOption?.feeNgn ?? 0;
   /** "Delivery: Free" in the summaries (a chosen option with no fee). */
   const deliveryFree =
     (Boolean(selectedOption) && shippingCost === 0) ||
     (delivery.zone === "manual" && delivery.free);
   // Ready to continue once the destination is chosen and (outside the manual zone) an option is selected.
-  const deliveryReady =
-    hasDestination &&
-    !delivery.loading &&
-    !delivery.error &&
-    (delivery.zone === "manual" || Boolean(selectedOption));
+  const deliveryReady = collectChosen
+    ? hasDestination
+    : hasDestination &&
+      !delivery.loading &&
+      !delivery.error &&
+      (delivery.zone === "manual" || Boolean(selectedOption));
 
   // No VAT (client, Dec 2026): the total is the items, less discounts, plus delivery.
   const total = Math.max(0, subtotal - discount + shippingCost);
@@ -1026,9 +1133,12 @@ export default function CheckoutPage() {
             };
           }),
           shipping,
-          deliveryOptionId:
-            delivery.zone === "manual" ? null : delivery.selectedId,
-          paymentMethod,
+          deliveryOptionId: collectChosen
+            ? COLLECT_OPTION_ID
+            : delivery.zone === "manual"
+              ? null
+              : delivery.selectedId,
+          paymentMethod: chosenMethod,
           promoCodes: appliedPromos.map((p) => p.code),
         }),
       });
@@ -1040,6 +1150,13 @@ export default function CheckoutPage() {
         return;
       }
       setOrderRef(data.reference);
+      // Paid directly: no Paystack. The order waits for the owner to record the payment.
+      if (data.direct) {
+        clearCart();
+        setDirectOrder(String(data.reference));
+        setPaying(false);
+        return;
+      }
       // Redirect to Paystack (or mock callback when keys missing)
       if (data.authorization_url) {
         window.location.href = data.authorization_url;
@@ -1051,6 +1168,40 @@ export default function CheckoutPage() {
       setPayError("Network error. Please try again.");
       setPaying(false);
     }
+  }
+
+  if (directOrder) {
+    return (
+      <div className="flex min-h-[80vh] flex-col items-center justify-center px-5 text-center">
+        <span className="mb-6 flex size-16 items-center justify-center rounded-full bg-secondary text-navy">
+          <Check aria-hidden className="size-8" />
+        </span>
+        <h1 className="mb-4 font-serif text-4xl text-navy-deep">
+          {PRIVATE.directConfirmedTitle}
+        </h1>
+        <p className="mb-2 max-w-md text-muted-foreground">
+          {PRIVATE.directConfirmedBody(directOrder)}
+        </p>
+        <p className="mb-8 text-xs uppercase tracking-[0.16em] text-muted-foreground">
+          Order #{directOrder}
+        </p>
+        <div className="flex flex-col gap-3 sm:flex-row">
+          {getWhatsAppNumber() && (
+            <a
+              href={whatsAppHref(PRIVATE.whatsAppText(directOrder))}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={buttonVariants()}
+            >
+              {PRIVATE.whatsAppButton}
+            </a>
+          )}
+          <Link href="/shop" className={buttonVariants({ variant: "outline" })}>
+            Continue shopping
+          </Link>
+        </div>
+      </div>
+    );
   }
 
   if (step === "confirmed") {
@@ -1226,7 +1377,7 @@ export default function CheckoutPage() {
               <ShippingForm
                 headingRef={stepHeadingRef}
                 data={shipping}
-                onChange={setShipping}
+                onChange={onShippingChange}
                 onNext={() => {
                   if (hasStockIssues || !deliveryReady) return;
                   setStep("payment");
@@ -1242,16 +1393,21 @@ export default function CheckoutPage() {
                 delivery={delivery}
                 deliveryReady={deliveryReady}
                 hasDestination={hasDestination}
-                onSelectDelivery={(id) =>
-                  setDelivery((d) => ({ ...d, selectedId: id }))
-                }
+                onSelectDelivery={(id) => {
+                  setCollectPick(false);
+                  setDelivery((d) => ({ ...d, selectedId: id }));
+                }}
+                collectOffered={collectOffered}
+                collectChosen={collectChosen}
+                onChooseCollect={() => setCollectPick(true)}
               />
             )}
             {step === "payment" && (
               <PaystackPaymentStep
                 headingRef={stepHeadingRef}
-                method={paymentMethod}
+                method={chosenMethod}
                 onMethodChange={setPaymentMethod}
+                directOffered={directOffered}
                 total={total}
                 email={shipping.email}
                 onBack={() => setStep("shipping")}
@@ -1262,7 +1418,8 @@ export default function CheckoutPage() {
               <ReviewStep
                 headingRef={stepHeadingRef}
                 shipping={shipping}
-                paymentMethod={paymentMethod}
+                paymentMethod={chosenMethod}
+                collectChosen={collectChosen}
                 discount={discount}
                 appliedPromos={appliedPromos}
                 subtotal={subtotal}
@@ -1316,6 +1473,9 @@ function ShippingForm({
   deliveryReady,
   hasDestination,
   onSelectDelivery,
+  collectOffered,
+  collectChosen,
+  onChooseCollect,
 }: {
   headingRef: React.RefObject<HTMLHeadingElement | null>;
   stockChecking?: boolean;
@@ -1333,6 +1493,9 @@ function ShippingForm({
   deliveryReady: boolean;
   hasDestination: boolean;
   onSelectDelivery: (id: string) => void;
+  collectOffered: boolean;
+  collectChosen: boolean;
+  onChooseCollect: () => void;
 }) {
   const set =
     (key: keyof ShippingData) =>
@@ -1584,11 +1747,19 @@ function ShippingForm({
         >
           Delivery
         </h3>
-        <DeliverySection
-          hasDestination={hasDestination}
-          delivery={delivery}
-          onSelectDelivery={onSelectDelivery}
-        />
+        {collectOffered && (
+          <CollectOption chosen={collectChosen} onChoose={onChooseCollect} />
+        )}
+        {/* With collection chosen, "we'll arrange delivery" would contradict it. */}
+        {!(collectChosen && delivery.zone === "manual") && (
+          <DeliverySection
+            hasDestination={hasDestination}
+            delivery={
+              collectChosen ? { ...delivery, selectedId: null } : delivery
+            }
+            onSelectDelivery={onSelectDelivery}
+          />
+        )}
       </section>
 
       <StepActions>
@@ -1639,9 +1810,17 @@ const PAYMENT_METHODS: {
   },
 ];
 
+const DIRECT_METHOD = {
+  id: DIRECT_PAYMENT_METHOD,
+  label: PRIVATE.directTitle,
+  desc: PRIVATE.directDetail,
+  icon: Banknote,
+} satisfies (typeof PAYMENT_METHODS)[number];
+
 function PaystackPaymentStep({
   method,
   onMethodChange,
+  directOffered,
   total,
   email,
   onBack,
@@ -1651,6 +1830,7 @@ function PaystackPaymentStep({
   headingRef: React.RefObject<HTMLHeadingElement | null>;
   method: PaymentMethod;
   onMethodChange: (m: PaymentMethod) => void;
+  directOffered: boolean;
   total: number;
   email: string;
   onBack: () => void;
@@ -1694,7 +1874,7 @@ function PaystackPaymentStep({
           Pay with
         </legend>
         <div className="space-y-2">
-          {PAYMENT_METHODS.map((m) => {
+          {(directOffered ? [...PAYMENT_METHODS, DIRECT_METHOD] : PAYMENT_METHODS).map((m) => {
             const checked = method === m.id;
             return (
               <label
@@ -1732,11 +1912,13 @@ function PaystackPaymentStep({
         </div>
       </fieldset>
 
-      <p className="mt-6 flex items-start gap-3 text-sm text-muted-foreground">
-        <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-navy" />
-        You will be redirected to Paystack&apos;s secure page to complete
-        payment. Your card details are never stored on our servers.
-      </p>
+      {method !== DIRECT_PAYMENT_METHOD && (
+        <p className="mt-6 flex items-start gap-3 text-sm text-muted-foreground">
+          <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-navy" />
+          You will be redirected to Paystack&apos;s secure page to complete
+          payment. Your card details are never stored on our servers.
+        </p>
+      )}
 
       <StepActions>
         <Button variant="outline" onClick={onBack}>
@@ -1756,11 +1938,13 @@ const METHOD_LABELS: Record<PaymentMethod, string> = {
   bank_transfer: "Bank transfer",
   ussd: "USSD",
   mobile_money: "Mobile money",
+  direct: PRIVATE.directTitle,
 };
 
 function ReviewStep({
   shipping,
   paymentMethod,
+  collectChosen,
   discount,
   appliedPromos,
   subtotal,
@@ -1779,6 +1963,7 @@ function ReviewStep({
   headingRef: React.RefObject<HTMLHeadingElement | null>;
   shipping: ShippingData;
   paymentMethod: PaymentMethod;
+  collectChosen: boolean;
   discount: number;
   appliedPromos: AppliedPromo[];
   subtotal: number;
@@ -1833,7 +2018,13 @@ function ReviewStep({
             {shipping.state} {shipping.zip}
           </p>
           <p className="text-muted-foreground">{shipping.country}</p>
-          {selectedOption && deliveryZone !== "manual" ? (
+          {collectChosen ? (
+            <NoteBox className="mt-4">
+              <span className="font-medium">{PRIVATE.collectTitle}</span>
+              <br />
+              {PRIVATE.collectDetail}
+            </NoteBox>
+          ) : selectedOption && deliveryZone !== "manual" ? (
             <NoteBox className="mt-4">
               <span className="font-medium">{selectedOption.title}</span> —{" "}
               {deliveryFree ? "free delivery" : <Money amount={shippingCost} />}
@@ -1859,13 +2050,16 @@ function ReviewStep({
             id="review-pay"
             className="mb-3 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.14em]"
           >
-            <Lock aria-hidden className="size-4 text-navy" /> Payment via
-            Paystack
+            <Lock aria-hidden className="size-4 text-navy" />{" "}
+            {paymentMethod === DIRECT_PAYMENT_METHOD
+              ? "Payment"
+              : "Payment via Paystack"}
           </h3>
           <p>{METHOD_LABELS[paymentMethod]}</p>
           <p className="mt-1 text-sm text-muted-foreground">
-            You will be redirected to Paystack to complete this payment
-            securely.
+            {paymentMethod === DIRECT_PAYMENT_METHOD
+              ? PRIVATE.directDetail
+              : "You will be redirected to Paystack to complete this payment securely."}
           </p>
         </section>
 
@@ -1934,8 +2128,12 @@ function ReviewStep({
                 aria-hidden
                 className="size-4 animate-spin rounded-full border-2 border-white/30 border-t-white"
               />
-              Redirecting to Paystack…
+              {paymentMethod === DIRECT_PAYMENT_METHOD
+                ? PRIVATE.placingOrder
+                : "Redirecting to Paystack…"}
             </>
+          ) : paymentMethod === DIRECT_PAYMENT_METHOD ? (
+            PRIVATE.placeOrder
           ) : (
             <>
               <Lock aria-hidden /> Pay <Money amount={total} />

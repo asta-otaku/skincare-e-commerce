@@ -2,6 +2,7 @@ import { SITE_HOLDING, holdingResponse } from "@/lib/holding"
 import { NextResponse } from "next/server"
 import { createClient } from "@/lib/supabase/server"
 import { createAdminClient } from "@/lib/supabase/admin"
+import type { SupabaseClient } from "@supabase/supabase-js"
 import {
   generateOrderReference,
   initializeTransaction,
@@ -34,6 +35,14 @@ import {
 } from "@/lib/delivery/rules"
 import { clientIp, rateLimit, rateLimitResponse } from "@/lib/rate-limit"
 import { getSiteUrl } from "@/lib/site"
+import {
+  COLLECT_DELIVERY,
+  COLLECT_OPTION_ID,
+  DIRECT_PAYMENT_METHOD,
+  PRIVATE_CODE_MESSAGES,
+  normalizeEmail,
+  privateCodeWords,
+} from "@/lib/private-codes"
 import {
   EMAIL_RE,
   ValidationError,
@@ -75,11 +84,13 @@ type Body = {
 const MAX_LINES = 50
 const MAX_QTY = 999
 // Cash and POS are recorded by the owner only (/api/admin/orders/create); checkout never takes them.
+// Paying directly is allowed only with a private code (checked in POST).
 const CHECKOUT_PAYMENT_METHODS = [
   "card",
   "bank_transfer",
   "ussd",
   "mobile_money",
+  DIRECT_PAYMENT_METHOD,
 ] as const satisfies readonly PaymentMethod[]
 const MAX_PROMO_CODES = 2
 
@@ -182,6 +193,16 @@ function parseBody(raw: Record<string, unknown>): Body {
   return { items, shipping, paymentMethod: pm as PaymentMethod, promoCodes, deliveryOptionId }
 }
 
+/** Gives a private code back, only if this order's reference is the one that holds it. */
+async function releaseClaim(db: SupabaseClient, code: string, reference: string) {
+  const { error } = await db
+    .from("promo_codes")
+    .update({ claimed_order_reference: null, claimed_at: null })
+    .eq("code", code)
+    .eq("claimed_order_reference", reference)
+  if (error) console.error("[orders] could not release code claim:", code, error.message)
+}
+
 function isLocalDevHost(hostname: string) {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1"
 }
@@ -252,6 +273,25 @@ export async function POST(request: Request) {
     }
     const supabase = admin
 
+    // A private code (one regular code that belongs to an email) unlocks collection and direct
+    // payment. Its state is decided by the database when it is claimed, below.
+    const regularCode = body.promoCodes.find(c => !isRewardCode(c))
+    const { data: privateRow } = regularCode
+      ? await supabase
+          .from("promo_codes")
+          .select("*")
+          .eq("code", regularCode)
+          .not("assigned_email", "is", null)
+          .maybeSingle()
+      : { data: null }
+    const wantsCollect = body.deliveryOptionId === COLLECT_OPTION_ID
+    if (wantsCollect && !privateRow?.allow_collect) {
+      throw new ValidationError(PRIVATE_CODE_MESSAGES.collectNeedsCode)
+    }
+    if (body.paymentMethod === DIRECT_PAYMENT_METHOD && !privateRow) {
+      throw new ValidationError(PRIVATE_CODE_MESSAGES.directNeedsCode)
+    }
+
     const { productsById, dealsById } = await loadPricingRows(supabase, items)
     const { lines: pricedLines, originalTotal, problems } = priceOrderLines(
       items,
@@ -304,7 +344,10 @@ export async function POST(request: Request) {
       isNigeria(shipping.country) ? "oyo_outside_ibadan" : "outside_nigeria",
     )
 
-    if (zone === "ibadan") {
+    if (wantsCollect) {
+      shippingMethod = COLLECT_OPTION_ID
+      delivery = { ...COLLECT_DELIVERY }
+    } else if (zone === "ibadan") {
       const lga = findIbadanLga(settings, shipping.lga)
       const option = ibadanOptions(originalTotal, settings, now).find(o => o.id === optionId)
       if (!option) throw new ValidationError(DELIVERY_CHANGED)
@@ -414,8 +457,20 @@ export async function POST(request: Request) {
       }
     }
 
+    const discountOf = (promo: { discount_ngn: unknown; discount_pct: unknown }) => {
+      if (promo.discount_ngn != null && Number(promo.discount_ngn) > 0) return Number(promo.discount_ngn)
+      if (promo.discount_pct != null) return Math.round(subtotal * (Number(promo.discount_pct) / 100))
+      return 0
+    }
+
     // parseBody already enforced: at most one regular code + one RWD- code.
     for (const code of body.promoCodes) {
+      if (privateRow && code === privateRow.code) {
+        // Applied only if the claim below succeeds; otherwise the order is refused.
+        appliedCodes.push(privateRow.code)
+        discount += discountOf(privateRow)
+        continue
+      }
       const { data: promo } = await supabase
         .from("promo_codes")
         .select("*")
@@ -446,17 +501,28 @@ export async function POST(request: Request) {
       if (!allowed) continue
 
       appliedCodes.push(promo.code)
-      if (promo.discount_ngn != null && Number(promo.discount_ngn) > 0) {
-        discount += Number(promo.discount_ngn)
-      } else if (promo.discount_pct != null) {
-        discount += Math.round(subtotal * (Number(promo.discount_pct) / 100))
-      }
+      discount += discountOf(promo)
     }
 
     discount = Math.min(subtotal, discount)
 
     const total = Math.max(0, subtotal - discount + shippingCost + tax)
     const reference = generateOrderReference()
+
+    // One private code, one order: the database locks the code and decides from the current row.
+    if (privateRow) {
+      const { data: status, error: claimError } = await supabase.rpc("claim_private_code", {
+        p_code: privateRow.code,
+        p_email: normalizeEmail(shipping.email),
+        p_reference: reference,
+      })
+      if (claimError) {
+        console.error("[orders] claim_private_code:", claimError.message)
+        return jsonError("Could not create order. Please try again.", 500)
+      }
+      const words = privateCodeWords(String(status))
+      if (words) throw new ValidationError(words)
+    }
 
     const orderRow = {
       reference,
@@ -498,12 +564,18 @@ export async function POST(request: Request) {
 
     if (insertError || !inserted) {
       console.error("[orders] insert:", insertError?.message)
+      if (privateRow) await releaseClaim(supabase, privateRow.code, reference)
       return jsonError("Could not create order. Please try again.", 500)
     }
 
     // Allowlist checkout return host (env site URL + local only in non-prod).
     const siteUrl = resolveCheckoutOrigin(request)
     const callbackUrl = `${siteUrl}/checkout/callback`
+
+    // Paying HAYDA SKINCo. directly: no Paystack. The owner records the payment with Mark as paid.
+    if (body.paymentMethod === DIRECT_PAYMENT_METHOD) {
+      return NextResponse.json({ direct: true, orderId: inserted.id, reference, total })
+    }
 
     // Mock / offline path — only when Paystack secret is unset (never if keys are set)
     if (allowMockCheckout()) {
@@ -517,22 +589,29 @@ export async function POST(request: Request) {
     }
 
     if (!isPaystackConfigured()) {
+      if (privateRow) await releaseClaim(supabase, privateRow.code, reference)
       return jsonError("Payments are not configured.", 503)
     }
 
-    const paystack = await initializeTransaction({
-      email: shipping.email,
-      amountNgn: total,
-      reference,
-      callbackUrl,
-      metadata: {
-        order_id: inserted.id,
+    let paystack: Awaited<ReturnType<typeof initializeTransaction>>
+    try {
+      paystack = await initializeTransaction({
+        email: shipping.email,
+        amountNgn: total,
         reference,
-        custom_fields: [
-          { display_name: "Order", variable_name: "order_ref", value: reference },
-        ],
-      },
-    })
+        callbackUrl,
+        metadata: {
+          order_id: inserted.id,
+          reference,
+          custom_fields: [
+            { display_name: "Order", variable_name: "order_ref", value: reference },
+          ],
+        },
+      })
+    } catch (err) {
+      if (privateRow) await releaseClaim(supabase, privateRow.code, reference)
+      throw err
+    }
 
     await supabase
       .from("orders")

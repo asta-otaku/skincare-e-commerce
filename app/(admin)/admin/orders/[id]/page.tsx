@@ -13,8 +13,9 @@ import {
   type Order,
   type OrderStatus,
 } from "@/lib/orders"
-import { getOrderAdminNote, getOrderByReference } from "@/lib/supabase/orders"
+import { getOrderAdminNote, getOrderByReference, getPrivateCodeLabel } from "@/lib/supabase/orders"
 import { OFFLINE_ORDER_MESSAGES, canMarkPaid } from "@/lib/offline-order"
+import { DIRECT_PAYMENT_METHOD, PRIVATE_CODE_MESSAGES } from "@/lib/private-codes"
 import { OrderItemThumb } from "@/components/order-item-thumb"
 import { allowedStatusTargets, requestStatusChange } from "@/components/admin-order-status"
 import { cn } from "@/lib/utils"
@@ -46,6 +47,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const { id } = use(params)
   const [order, setOrder] = useState<Order | null>(null)
   const [adminNote, setAdminNote] = useState<string | null>(null)
+  const [privateCodeFor, setPrivateCodeFor] = useState<{ code: string; who: string } | null>(null)
   const [loading, setLoading] = useState(true)
   const [statusOpen, setStatusOpen] = useState(false)
   const [copiedRef, setCopiedRef] = useState(false)
@@ -62,6 +64,19 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       if (o?.source === "admin" || o?.offlinePayment) getOrderAdminNote(o.reference).then(setAdminNote)
     })
   }, [id])
+
+  // Who a private code on this order is for: the owner's own label, shown to the owner only.
+  const promoCode = order?.promoCode
+  useEffect(() => {
+    if (!promoCode || !isOwner) return
+    let cancelled = false
+    getPrivateCodeLabel(promoCode).then(who => {
+      if (!cancelled && who) setPrivateCodeFor({ code: promoCode, who })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [promoCode, isOwner])
 
   if (loading) {
     return (
@@ -312,6 +327,11 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
             <p className="text-xs font-light text-muted-foreground">
               {PAYMENT_METHOD_LABELS[order.paymentMethod] ?? order.paymentMethod}
             </p>
+            {privateCodeFor && privateCodeFor.code === order.promoCode && (
+              <p className="text-xs font-light text-muted-foreground">
+                {PRIVATE_CODE_MESSAGES.adminPrivateCodeFor(privateCodeFor.who)}
+              </p>
+            )}
             {(order.source === "admin" || order.offlinePayment) && (
               <div className="space-y-1 pt-1 text-xs font-light text-muted-foreground">
                 <p>{OFFLINE_ORDER_MESSAGES.detailRecordedBy}</p>
@@ -342,6 +362,11 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
             </button>
           </div>
 
+          {isOwner && canMarkPaid(order) && order.paymentMethod === DIRECT_PAYMENT_METHOD && (
+            <p role="status" className="text-sm font-medium text-gold">
+              {PRIVATE_CODE_MESSAGES.adminWaitingForPayment}
+            </p>
+          )}
           {isOwner && canMarkPaid(order) && <AdminMarkPaid order={order} onChanged={afterMarkPaid} />}
         </div>
       </div>

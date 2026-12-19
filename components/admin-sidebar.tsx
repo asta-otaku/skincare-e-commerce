@@ -21,6 +21,7 @@ import {
   FolderTree,
   Mail,
   FlaskConical,
+  KeyRound,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 
@@ -79,6 +80,12 @@ const NAV: NavItem[] = [
     label: "Deals",
     href: "/admin/deals",
     icon: Tag,
+    fullAdmin: true,
+  },
+  {
+    label: "Codes",
+    href: "/admin/codes",
+    icon: KeyRound,
     fullAdmin: true,
   },
   {

@@ -93,6 +93,7 @@ export function rowToOrder(row: any): Order {
           ? "refunded"
           : "pending") as PaymentStatus,
     paymentMethod: (row.payment_method ?? "card") as PaymentMethod,
+    promoCode: row.promo_code ? String(row.promo_code) : undefined,
     notes: row.notes ?? undefined,
     source: ORDER_SOURCES.includes(row.source) ? (row.source as OrderSource) : "checkout",
     offlinePayment:
@@ -275,6 +276,20 @@ export async function getOrderAdminNote(reference: string): Promise<string | nul
   if (!order) return null
   const { data } = await client.from("order_admin_notes").select("note").eq("order_id", order.id).maybeSingle()
   return data?.note ? String(data.note) : null
+}
+
+/** Who a private code is for (owner's session only; RLS gives anyone else nothing): the label, else the email. */
+export async function getPrivateCodeLabel(code: string): Promise<string | null> {
+  const client = createAdminBrowserClient()
+  if (!client) return null
+  const { data } = await client
+    .from("promo_codes")
+    .select("label, assigned_email")
+    .eq("code", code)
+    .not("assigned_email", "is", null)
+    .maybeSingle()
+  if (!data) return null
+  return String(data.label || data.assigned_email || "") || null
 }
 
 async function fetchOrderByRef(

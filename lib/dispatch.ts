@@ -7,13 +7,15 @@
  *   4. GIG (fallback)   GIG couldn't price at checkout; confirm the terminal with the customer
  *   5. Arrange delivery rest of Oyo, outside Nigeria, GIG unavailable: contact the customer
  *   6. Recorded by owner  paid outside the website: she sends these herself (rider, courier) or they were collected
- *   7. Other            older orders without a delivery snapshot
+ *   7. Collect          neighbours with a private code: they collect from the owner, nothing is sent
+ *   8. Other            older orders without a delivery snapshot
  *
  * Pure (no I/O): used by /api/admin/orders/dispatch and unit-tested in e2e/dispatch.spec.ts.
  */
 
 import type { Order } from "@/lib/orders"
 import { OFFLINE_DELIVERY_METHODS, OFFLINE_DELIVERY_PROVIDER, OFFLINE_ORDER_MESSAGES } from "@/lib/offline-order"
+import { COLLECT_DELIVERY, PRIVATE_CODE_MESSAGES } from "@/lib/private-codes"
 
 export const DISPATCH_GROUPS = [
   "Ibadan rider",
@@ -22,6 +24,7 @@ export const DISPATCH_GROUPS = [
   "GIG (fallback price)",
   "Arrange delivery",
   OFFLINE_ORDER_MESSAGES.dispatchGroup,
+  PRIVATE_CODE_MESSAGES.collectTitle,
   "Other",
 ] as const
 export type DispatchGroup = (typeof DISPATCH_GROUPS)[number]
@@ -35,6 +38,7 @@ export function dispatchGroup(order: Order): DispatchGroup {
   if (d.provider === "gig") return "GIG terminal pickup"
   if (d.provider === "manual") return "Arrange delivery"
   if (d.provider === OFFLINE_DELIVERY_PROVIDER) return OFFLINE_ORDER_MESSAGES.dispatchGroup
+  if (d.provider === COLLECT_DELIVERY.provider) return PRIVATE_CODE_MESSAGES.collectTitle
   return "Other"
 }
 
@@ -46,6 +50,7 @@ function deliveryOption(order: Order): string {
   if (d.provider === "gig" && d.mode === "home") return "GIG home delivery"
   if (d.provider === "gig" && d.fallback) return "GIG (fallback)"
   if (d.provider === "gig") return "GIG terminal pickup"
+  if (d.provider === COLLECT_DELIVERY.provider) return PRIVATE_CODE_MESSAGES.collectTitle
   if (d.provider === OFFLINE_DELIVERY_PROVIDER) {
     return OFFLINE_DELIVERY_METHODS.find(m => m.value === d.method)?.label ?? d.method ?? ""
   }

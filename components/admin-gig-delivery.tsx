@@ -9,6 +9,7 @@ import {
   OFFLINE_DELIVERY_PROVIDER,
   OFFLINE_ORDER_MESSAGES,
 } from "@/lib/offline-order"
+import { COLLECT_DELIVERY, PRIVATE_CODE_MESSAGES } from "@/lib/private-codes"
 
 function formatCurrency(n: number) {
   return new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", minimumFractionDigits: 0 }).format(n)
@@ -72,6 +73,20 @@ export function AdminGigDelivery({ order, onChanged }: { order: Order; onChanged
         </h2>
         <p className="text-sm font-light text-muted-foreground">
           {method?.label ?? delivery.method}: {fee}. {instruction}
+        </p>
+      </div>
+    )
+  }
+
+  // Collection from the owner (private code): no fee, no booking, nothing to send.
+  if (delivery.provider === COLLECT_DELIVERY.provider) {
+    return (
+      <div className="border border-border p-5 space-y-2">
+        <h2 className="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.15em]">
+          <Truck className="size-3.5" /> Delivery
+        </h2>
+        <p className="text-sm font-light text-muted-foreground">
+          {PRIVATE_CODE_MESSAGES.collectTitle} {PRIVATE_CODE_MESSAGES.adminCollect}
         </p>
       </div>
     )
