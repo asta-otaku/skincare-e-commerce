@@ -3,6 +3,7 @@ import {
   contactNotifyHtml,
   deliveryFeePaidNotifyHtml,
   deliveryFeeRequestHtml,
+  doublePaymentNotifyHtml,
   newsletterWelcomeHtml,
   orderConfirmationHtml,
   orderFulfilledHtml,
@@ -175,5 +176,13 @@ export async function sendDeliveryFeePaidNotify(opts: { reference: string; amoun
     to: emailTo(),
     subject: `Delivery fee paid — ${opts.reference}`,
     html: deliveryFeePaidNotifyHtml(opts),
+  })
+}
+
+export async function sendDoublePaymentNotify(opts: { reference: string; amountNgn: number; paymentReference: string }) {
+  return send({
+    to: emailTo(),
+    subject: `Order ${opts.reference} was paid twice`,
+    html: doublePaymentNotifyHtml(opts),
   })
 }

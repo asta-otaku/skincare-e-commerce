@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test"
 import { OFFLINE_ORDER_MESSAGES, checkAmountReceived } from "../../lib/offline-order"
+import { orders as mockOrders } from "../../lib/orders"
 
 /**
  * Admin flows in local mock mode (mock `next dev`; the admin session lives in localStorage).
@@ -243,5 +244,56 @@ test.describe("admin (mock mode)", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Orders" })).toBeVisible({ timeout: 60_000 })
     await expect(page.getByTestId("sub-admin-orders-note")).toBeVisible()
     await expect(page.getByRole("link", { name: OFFLINE_ORDER_MESSAGES.newOrderButton })).toHaveCount(0)
+  })
+
+  // The mock unpaid pending order and a paid one. The real refusals (owner only, amount, stock)
+  // are the route's and are checked by hand on staging.
+  const UNPAID = mockOrders.find(o => o.id === "ORD-8836")!
+  const PAID = mockOrders.find(o => o.id === "ORD-8842")!
+
+  test("Mark as paid: the owner sees the button on an unpaid pending order and not on a paid one", async ({ page }) => {
+    await signInAs(page, "admin")
+    await page.goto(`/admin/orders/${UNPAID.id}`)
+    await expect(page.getByRole("button", { name: OFFLINE_ORDER_MESSAGES.markPaidButton })).toBeVisible({ timeout: 60_000 })
+
+    await page.goto(`/admin/orders/${PAID.id}`)
+    await expect(page.getByRole("heading", { level: 1, name: PAID.id })).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByRole("button", { name: OFFLINE_ORDER_MESSAGES.markPaidButton })).toHaveCount(0)
+  })
+
+  test("Mark as paid: a sub admin never sees the button", async ({ page }) => {
+    await signInAs(page, "sub_admin")
+    await page.goto(`/admin/orders/${UNPAID.id}`)
+    await expect(page.getByRole("heading", { level: 1, name: UNPAID.id })).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByRole("button", { name: OFFLINE_ORDER_MESSAGES.markPaidButton })).toHaveCount(0)
+  })
+
+  test("Mark as paid: needs a payment method, and shows the mismatch when the amount differs from the total", async ({ page }) => {
+    await signInAs(page, "admin")
+    let saves = 0
+    await page.route("**/api/admin/orders/mark-paid", async route => {
+      saves++
+      await route.fulfill({ status: 500, json: { error: "not expected" } })
+    })
+    await page.goto(`/admin/orders/${UNPAID.id}`)
+    await page.getByRole("button", { name: OFFLINE_ORDER_MESSAGES.markPaidButton }).click()
+    await expect(page.getByRole("heading", { name: OFFLINE_ORDER_MESSAGES.markPaidTitle })).toBeVisible()
+    await expect(page.getByText(/^Order total: /)).toBeVisible()
+
+    await page.getByLabel(OFFLINE_ORDER_MESSAGES.amountReceived).fill("100")
+    const save = page.getByRole("button", { name: OFFLINE_ORDER_MESSAGES.markPaidSave })
+    await save.click()
+    await expect(page.getByRole("alert").filter({ hasText: OFFLINE_ORDER_MESSAGES.noMethod })).toBeVisible()
+
+    await page.locator("label", { hasText: "Bank Transfer" }).click()
+    await expect(page.getByRole("alert").filter({ hasText: OFFLINE_ORDER_MESSAGES.noMethod })).toHaveCount(0)
+    const mismatch = checkAmountReceived(UNPAID.total, 100)!
+    await expect(page.getByRole("alert").filter({ hasText: "does not match the order total" })).toHaveText(mismatch)
+    await save.click()
+    await expect(page.getByRole("alert").filter({ hasText: "does not match the order total" })).toHaveCount(1)
+    expect(saves).toBe(0)
+
+    await page.getByRole("button", { name: OFFLINE_ORDER_MESSAGES.markPaidCancel }).click()
+    await expect(page.getByRole("button", { name: OFFLINE_ORDER_MESSAGES.markPaidButton })).toBeVisible()
   })
 })

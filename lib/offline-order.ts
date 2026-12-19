@@ -79,6 +79,18 @@ export const OFFLINE_ORDER_MESSAGES = {
   deliveryCourier: "Send this order with your courier.",
   emailCollected: "You collected your order in person.",
   emailArranged: "We’ll deliver your order as arranged with you.",
+  markPaidButton: "Mark as paid outside the website",
+  markPaidTitle: "Record a payment made outside the website",
+  markPaidHint: (total: string) => `Order total: ${total}`,
+  markPaidSave: "Save as paid",
+  markPaidCancel: "Cancel",
+  markedPaid: "Marked as paid. Stock and points are updated.",
+  alreadyPaid: "This order is already paid.",
+  orderChanged: "This order changed while you were on the page. Reload and try again.",
+  cannotMarkPaid: "Only pending, unpaid orders can be marked as paid.",
+  noteNotSaved: "Payment recorded, but the note wasn't saved. Add it again.",
+  paidOnlineAtSameTime:
+    "The customer paid online at the same moment. This order is paid by Paystack, so don't record the transfer. Return the transfer to the customer.",
   amountMismatch: (amountNgn: number, totalNgn: number) =>
     `The amount received (${formatPrice(amountNgn)}) does not match the order total (${formatPrice(totalNgn)}). Check the items, delivery fee or discount.`,
 } as const
@@ -86,4 +98,13 @@ export const OFFLINE_ORDER_MESSAGES = {
 /** The mismatch message when the amount received is not exactly the order total, else null. */
 export function checkAmountReceived(total: number, amount: number): string | null {
   return amount === total ? null : OFFLINE_ORDER_MESSAGES.amountMismatch(amount, total)
+}
+
+/**
+ * Whether an order can be marked as paid outside the website: payment unpaid or failed, status
+ * pending. The one rule for the order page's button and /api/admin/orders/mark-paid. Reads either
+ * the page's `paymentStatus` ("pending" means unpaid) or the database's `payment_status`.
+ */
+export function canMarkPaid(order: { status: string; paymentStatus: string }): boolean {
+  return order.status === "pending" && ["pending", "unpaid", "failed"].includes(order.paymentStatus)
 }

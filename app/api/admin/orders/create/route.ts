@@ -10,7 +10,11 @@ import {
   stringField,
 } from "@/lib/api-guard"
 import { generateOrderReference } from "@/lib/paystack"
-import { fulfillPaidOrder } from "@/lib/supabase/orders"
+import {
+  findCustomerIdByEmail,
+  removePaidItemsFromCart,
+  settlePaid,
+} from "@/lib/offline-order-server"
 import { sendOrderConfirmationIfNew } from "@/lib/email/order"
 import { revalidateStockForOrder } from "@/lib/stock-revalidate"
 import { isDealCartId } from "@/lib/deals"
@@ -200,12 +204,7 @@ export async function POST(request: Request) {
     if (mismatch) return jsonError(mismatch, 400)
 
     // The email decides the link to an account (and so points); a guest order has none.
-    const { data: profiles } = await db
-      .from("profiles")
-      .select("id")
-      .eq("email", body.customer.email)
-      .limit(1)
-    const userId: string | null = profiles?.[0]?.id ?? null
+    const userId = await findCustomerIdByEmail(db, body.customer.email)
 
     const { customer } = body
     const reference = generateOrderReference()
@@ -286,7 +285,7 @@ export async function POST(request: Request) {
       }
     }
 
-    return await settle(db, body, { id: String(inserted.id), reference, total, paid: false })
+    return await settle(db, body, { id: String(inserted.id), reference, total, paid: false }, userId)
   } catch (err) {
     return errorResponse("admin-orders-create", err, OFFLINE_ORDER_MESSAGES.saveFailed)
   }
@@ -333,9 +332,9 @@ async function clearLeftover(db: Db, key: string): Promise<Response | null> {
 }
 
 /** One transaction: stock, paid, processing, points. Removes the row only if it is still unpaid. */
-async function settle(db: Db, body: Body, order: SavedOrder): Promise<Response> {
+async function settle(db: Db, body: Body, order: SavedOrder, userId: string | null): Promise<Response> {
   const { id, reference, total } = order
-  const result = await fulfillPaidOrder(db, reference)
+  const result = await settlePaid(db, reference)
   let paid = result.ok
 
   if (!result.ok) {
@@ -366,6 +365,13 @@ async function settle(db: Db, body: Body, order: SavedOrder): Promise<Response> 
   }
 
   const message = result.ok ? result.message : undefined
+  if (userId) {
+    await removePaidItemsFromCart(
+      db,
+      userId,
+      body.items.map(i => i.productId),
+    )
+  }
   if (body.sendEmail) after(() => sendOrderConfirmationIfNew(reference, message))
   after(() => revalidateStockForOrder(db, reference))
 

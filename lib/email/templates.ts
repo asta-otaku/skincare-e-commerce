@@ -613,3 +613,20 @@ export function deliveryFeePaidNotifyHtml(opts: { reference: string; amountNgn: 
     { preheader: `Order ${opts.reference}: delivery fee paid` },
   )
 }
+
+/** Store inbox: an order marked as paid outside the website was then paid online as well. */
+export function doublePaymentNotifyHtml(opts: { reference: string; amountNgn: number; paymentReference: string }): string {
+  return layout(
+    `Order ${opts.reference} was paid twice`,
+    `<h2 style="margin:16px 0 12px;font-size:22px;line-height:1.25;font-weight:500;color:${BRAND.ink};">
+       Order ${escapeHtml(opts.reference)} was paid twice
+     </h2>
+     ${paragraph(
+       `Order <strong style="color:${BRAND.ink};">${escapeHtml(opts.reference)}</strong> was marked as paid outside the website,
+        then the customer also paid <strong style="color:${BRAND.ink};">${naira(opts.amountNgn)}</strong> online with Paystack
+        (reference ${escapeHtml(opts.paymentReference)}). Refund one of the payments in your Paystack dashboard.
+        The order has not been changed.`,
+     )}`,
+    { preheader: `Order ${opts.reference} was paid twice` },
+  )
+}

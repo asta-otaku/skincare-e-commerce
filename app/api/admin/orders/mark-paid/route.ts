@@ -1,0 +1,239 @@
+import { after, NextResponse } from "next/server"
+import type { SupabaseClient } from "@supabase/supabase-js"
+import { requireStoreRole } from "@/lib/admin-request"
+import { createAdminClient } from "@/lib/supabase/admin"
+import {
+  ValidationError,
+  errorResponse,
+  jsonError,
+  readJsonObject,
+  stringField,
+} from "@/lib/api-guard"
+import { sendOrderConfirmationIfNew } from "@/lib/email/order"
+import { revalidateStockForOrder } from "@/lib/stock-revalidate"
+import { loadPricingRows, priceOrderLines } from "@/lib/order-pricing"
+import {
+  OFFLINE_ORDER_MESSAGES as M,
+  OFFLINE_PAYMENT_METHODS,
+  canMarkPaid,
+  checkAmountReceived,
+  type OfflinePaymentMethod,
+} from "@/lib/offline-order"
+import {
+  findCustomerIdByEmail,
+  removePaidItemsFromCart,
+  settlePaid,
+} from "@/lib/offline-order-server"
+
+const MAX_NGN = 100_000_000
+
+type Body = {
+  reference: string
+  payment: { method: OfflinePaymentMethod; amountNgn: number; reference: string; note: string }
+  sendEmail: boolean
+}
+
+function parseBody(raw: Record<string, unknown>): Body {
+  const reference = stringField(raw, "reference", 120, "Order reference")
+  if (!reference) throw new ValidationError("Order reference is missing.")
+
+  const p = raw.payment
+  if (!p || typeof p !== "object" || Array.isArray(p)) {
+    throw new ValidationError("Payment details are missing.")
+  }
+  const pay = p as Record<string, unknown>
+  const method = OFFLINE_PAYMENT_METHODS.find(m => m === pay.method)
+  if (!method) throw new ValidationError(M.noMethod)
+  const amountNgn = Number(pay.amountNgn)
+  if (!Number.isInteger(amountNgn) || amountNgn < 0 || amountNgn > MAX_NGN) {
+    throw new ValidationError("Amount received must be a whole number of naira.")
+  }
+  return {
+    reference,
+    payment: {
+      method,
+      amountNgn,
+      reference: stringField(pay, "reference", 120, "Payment reference"),
+      note: stringField(pay, "note", 500, "Note"),
+    },
+    sendEmail: raw.sendEmail === true,
+  }
+}
+
+const COLUMNS =
+  "id, reference, total, status, payment_status, payment_method, user_id, guest_email, items, offline_payment"
+
+async function readOrder(db: SupabaseClient, reference: string) {
+  const { data, error } = await db.from("orders").select(COLUMNS).eq("reference", reference).maybeSingle()
+  if (error) console.error("[admin-orders-mark-paid] read:", error.message)
+  return data
+}
+
+const alreadyPaid = (reference: string) => NextResponse.json({ reference, alreadyPaid: true })
+
+/**
+ * Takes back this request's own stamp: only the row whose `recordedAt` is ours, so another
+ * request's record is never touched. `allowPaid` is for an order that Paystack paid meanwhile.
+ */
+async function undoStamp(
+  db: SupabaseClient,
+  id: string,
+  recordedAt: string,
+  originalMethod: string | null,
+  allowPaid: boolean,
+): Promise<boolean> {
+  let q = db
+    .from("orders")
+    .update({ offline_payment: null, payment_method: originalMethod, created_by: null })
+    .eq("id", id)
+    .filter("offline_payment->>recordedAt", "eq", recordedAt)
+  if (!allowPaid) q = q.neq("payment_status", "paid")
+  const { data, error } = await q.select("id")
+  if (error) console.error("[admin-orders-mark-paid] could not undo:", id, error.message)
+  return Boolean(data?.length)
+}
+
+export async function POST(request: Request) {
+  try {
+    const guard = await requireStoreRole(request, { fullAdminOnly: true })
+    if (guard instanceof Response) return guard
+
+    const body = parseBody(await readJsonObject(request, 16_000))
+
+    const db = createAdminClient()
+    if (!db) {
+      console.error("[admin-orders-mark-paid] SUPABASE_SERVICE_ROLE_KEY is not configured")
+      return jsonError("Service unavailable.", 503)
+    }
+
+    const order = await readOrder(db, body.reference)
+    if (!order) return jsonError("Order not found.", 404)
+    const id = String(order.id)
+    const reference = String(order.reference)
+
+    if (order.payment_status === "paid") return alreadyPaid(reference)
+    if (!canMarkPaid({ status: String(order.status), paymentStatus: String(order.payment_status) })) {
+      return jsonError(M.cannotMarkPaid, 409)
+    }
+
+    const mismatch = checkAmountReceived(Number(order.total), body.payment.amountNgn)
+    if (mismatch) return jsonError(mismatch, 400)
+
+    // Compare and set: only one request can stamp an order that is still unpaid and unstamped.
+    const recordedAt = new Date().toISOString()
+    const originalMethod: string | null = order.payment_method ?? null
+    const { data: stamped, error: stampError } = await db
+      .from("orders")
+      .update({
+        offline_payment: {
+          method: body.payment.method,
+          amountNgn: body.payment.amountNgn,
+          reference: body.payment.reference,
+          receivedAt: recordedAt,
+          recordedAt,
+        },
+        payment_method: body.payment.method,
+        created_by: guard.userId,
+      })
+      .eq("id", id)
+      .eq("payment_status", order.payment_status)
+      .is("offline_payment", null)
+      .select("id")
+    if (stampError) {
+      console.error("[admin-orders-mark-paid] stamp:", stampError.message)
+      return jsonError(M.saveFailed, 500)
+    }
+    if (!stamped?.length) {
+      const now = await readOrder(db, reference)
+      if (now?.payment_status === "paid") return alreadyPaid(reference)
+      return jsonError(M.orderChanged, 409)
+    }
+
+    const settled = await settlePaid(db, reference)
+
+    if (!settled.ok) {
+      console.error("[admin-orders-mark-paid] fulfil:", settled.message)
+      const undone = await undoStamp(db, id, recordedAt, originalMethod, false)
+      if (!undone) {
+        // Paystack paid it between the failure and the undo.
+        const now = await readOrder(db, reference)
+        if (now?.payment_status === "paid") {
+          await undoStamp(db, id, recordedAt, originalMethod, true)
+          return jsonError(M.paidOnlineAtSameTime, 409)
+        }
+      }
+      if (/insufficient stock/i.test(settled.message)) {
+        // Say which product, in checkout's words.
+        const items = Array.isArray(order.items) ? (order.items as Record<string, unknown>[]) : []
+        const { productsById, dealsById } = await loadPricingRows(
+          db,
+          items.map(i => ({ productId: String(i.productId ?? "") })),
+        )
+        const { problems } = priceOrderLines(
+          items.map(i => ({
+            productId: String(i.productId ?? ""),
+            name: String(i.name ?? ""),
+            category: String(i.category ?? ""),
+            quantity: Number(i.quantity) || 1,
+          })),
+          productsById,
+          dealsById,
+        )
+        if (problems.length) {
+          return jsonError(problems.join(". ") + ".", 409, { stockIssues: problems })
+        }
+        return jsonError(M.saveFailed, 409)
+      }
+      return jsonError(M.saveFailed, 500)
+    }
+
+    if (settled.message === "Already paid") {
+      // Someone else paid it first: the customer's online payment stands, so take the record back.
+      await undoStamp(db, id, recordedAt, originalMethod, true)
+      return jsonError(M.paidOnlineAtSameTime, 409)
+    }
+
+    // The note is written only now, so a failed or undone attempt never writes or deletes one.
+    let noteSaved = true
+    if (body.payment.note) {
+      const { error: noteError } = await db.from("order_admin_notes").upsert(
+        {
+          order_id: id,
+          note: body.payment.note,
+          created_by: guard.userId,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "order_id" },
+      )
+      if (noteError) {
+        console.error("[admin-orders-mark-paid] note:", noteError.message)
+        noteSaved = false
+      }
+    }
+
+    try {
+      const userId = order.user_id
+        ? String(order.user_id)
+        : order.guest_email
+          ? await findCustomerIdByEmail(db, String(order.guest_email))
+          : null
+      if (userId) {
+        const items = Array.isArray(order.items) ? (order.items as { productId?: unknown }[]) : []
+        await removePaidItemsFromCart(
+          db,
+          userId,
+          items.map(i => String(i.productId ?? "")),
+        )
+      }
+    } catch (err) {
+      console.error("[admin-orders-mark-paid] cart cleanup:", err)
+    }
+
+    if (body.sendEmail) after(() => sendOrderConfirmationIfNew(reference, settled.message))
+    after(() => revalidateStockForOrder(db, reference))
+
+    return NextResponse.json({ reference, alreadyPaid: false, noteSaved })
+  } catch (err) {
+    return errorResponse("admin-orders-mark-paid", err, M.saveFailed)
+  }
+}

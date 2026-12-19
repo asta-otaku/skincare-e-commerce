@@ -14,13 +14,14 @@ import {
   type OrderStatus,
 } from "@/lib/orders"
 import { getOrderAdminNote, getOrderByReference } from "@/lib/supabase/orders"
-import { OFFLINE_ORDER_MESSAGES } from "@/lib/offline-order"
+import { OFFLINE_ORDER_MESSAGES, canMarkPaid } from "@/lib/offline-order"
 import { OrderItemThumb } from "@/components/order-item-thumb"
 import { allowedStatusTargets, requestStatusChange } from "@/components/admin-order-status"
 import { cn } from "@/lib/utils"
 import { AdminBackLink } from "@/components/admin-list-state"
 import { useAdminAuth } from "@/components/admin-auth-provider"
 import { AdminGigDelivery } from "@/components/admin-gig-delivery"
+import { AdminMarkPaid } from "@/components/admin-mark-paid"
 import { SUB_ADMIN_ORDER_WINDOW_DAYS, isWithinSubAdminWindow } from "@/lib/order-window"
 
 function formatCurrency(n: number) {
@@ -52,12 +53,13 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const [statusNotice, setStatusNotice] = useState<{ kind: "error" | "ok"; message: string } | null>(null)
   const { session } = useAdminAuth()
   const limited = session?.role === "sub_admin"
+  const isOwner = session?.role === "admin"
 
   useEffect(() => {
     getOrderByReference(id).then(o => {
       setOrder(o)
       setLoading(false)
-      if (o?.source === "admin") getOrderAdminNote(o.reference).then(setAdminNote)
+      if (o?.source === "admin" || o?.offlinePayment) getOrderAdminNote(o.reference).then(setAdminNote)
     })
   }, [id])
 
@@ -121,6 +123,13 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         ? { kind: "ok", message: `Order moved to ${ORDER_STATUS_META[status].label}.` }
         : { kind: "error", message: res.message },
     )
+  }
+
+  async function afterMarkPaid(notice?: { kind: "error" | "ok"; message: string }) {
+    const fresh = await getOrderByReference(id)
+    setOrder(fresh)
+    if (fresh && (fresh.source === "admin" || fresh.offlinePayment)) setAdminNote(await getOrderAdminNote(fresh.reference))
+    if (notice) setStatusNotice(notice)
   }
 
   function copyRef() {
@@ -303,7 +312,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
             <p className="text-xs font-light text-muted-foreground">
               {PAYMENT_METHOD_LABELS[order.paymentMethod] ?? order.paymentMethod}
             </p>
-            {order.source === "admin" && (
+            {(order.source === "admin" || order.offlinePayment) && (
               <div className="space-y-1 pt-1 text-xs font-light text-muted-foreground">
                 <p>{OFFLINE_ORDER_MESSAGES.detailRecordedBy}</p>
                 {order.offlinePayment && (
@@ -332,6 +341,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               {order.reference}
             </button>
           </div>
+
+          {isOwner && canMarkPaid(order) && <AdminMarkPaid order={order} onChanged={afterMarkPaid} />}
         </div>
       </div>
     </div>
