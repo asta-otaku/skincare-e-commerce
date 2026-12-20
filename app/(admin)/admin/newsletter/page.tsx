@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { ImagePlus, Mail, Plus, RefreshCw, X } from "lucide-react"
 import { countSkipped, getActiveSubscriberCount, listCampaigns, type CampaignRow } from "@/lib/supabase/newsletter"
 import { uploadProductImage } from "@/lib/supabase/storage"
@@ -447,13 +447,50 @@ function Composer({
           )}
         </form>
 
-        <iframe
-          title="Preview"
-          sandbox=""
-          srcDoc={previewHtml}
-          className="h-[720px] w-full border border-border bg-white"
-        />
+        <EmailPreview html={previewHtml} />
       </div>
     </div>
+  )
+}
+
+/** Puts `html` into `doc` without reloading it, so the frame keeps its scroll and doesn't flash. */
+function showInFrame(doc: Document, html: string) {
+  const next = new DOMParser().parseFromString(html, "text/html")
+  for (const [from, to] of [[next.documentElement, doc.documentElement], [next.body, doc.body]] as const) {
+    for (const a of Array.from(to.attributes)) to.removeAttribute(a.name)
+    for (const a of Array.from(from.attributes)) to.setAttribute(a.name, a.value)
+  }
+  doc.head.innerHTML = next.head.innerHTML
+  doc.body.innerHTML = next.body.innerHTML
+}
+
+/**
+ * The email as it will look. The frame loads once; later edits are swapped into the open
+ * document instead of reloading it on every keystroke. Scripts stay off (no allow-scripts):
+ * allow-same-origin only lets this page write into the frame.
+ */
+function EmailPreview({ html }: { html: string }) {
+  const frameRef = useRef<HTMLIFrameElement>(null)
+  const latest = useRef(html)
+  const [firstHtml] = useState(html)
+
+  useEffect(() => {
+    latest.current = html
+    const doc = frameRef.current?.contentDocument
+    if (doc?.readyState === "complete" && doc.body) showInFrame(doc, html)
+  }, [html])
+
+  return (
+    <iframe
+      ref={frameRef}
+      title="Preview"
+      sandbox="allow-same-origin"
+      srcDoc={firstHtml}
+      onLoad={() => {
+        const doc = frameRef.current?.contentDocument
+        if (doc?.body && latest.current !== firstHtml) showInFrame(doc, latest.current)
+      }}
+      className="h-[720px] w-full border border-border bg-white"
+    />
   )
 }
