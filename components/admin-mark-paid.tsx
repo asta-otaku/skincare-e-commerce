@@ -23,9 +23,12 @@ const wholeNaira = (text: string) => Math.max(0, Math.round(Number(text.replace(
  */
 export function AdminMarkPaid({
   order,
+  waiting,
   onChanged,
 }: {
   order: Order
+  /** Shown beside the button: why the order is waiting. */
+  waiting: string
   onChanged: (notice: { kind: "error" | "ok"; message: string }) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -88,13 +91,18 @@ export function AdminMarkPaid({
 
   if (!open) {
     return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="w-full border border-foreground px-4 py-3 text-xs font-light uppercase tracking-[0.15em] transition-colors hover:bg-foreground hover:text-background"
-      >
-        {M.markPaidButton}
-      </button>
+      <div className="flex flex-col gap-3 border border-gold/30 bg-gold/5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <p role="status" className="text-sm font-light">
+          {waiting}
+        </p>
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="w-full shrink-0 bg-foreground px-4 py-2.5 text-xs font-medium uppercase tracking-[0.15em] text-background transition-colors hover:bg-gold hover:text-gold-foreground sm:w-auto"
+        >
+          {M.markPaidButton}
+        </button>
+      </div>
     )
   }
 

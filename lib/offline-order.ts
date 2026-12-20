@@ -80,6 +80,7 @@ export const OFFLINE_ORDER_MESSAGES = {
   emailCollected: "You collected your order in person.",
   emailArranged: "We’ll deliver your order as arranged with you.",
   markPaidButton: "Mark as paid outside the website",
+  awaitingPayment: "This order isn’t paid yet. If the customer paid you another way, record it here.",
   markPaidTitle: "Record a payment made outside the website",
   markPaidHint: (total: string) => `Order total: ${total}`,
   markPaidSave: "Save as paid",

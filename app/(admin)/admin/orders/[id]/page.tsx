@@ -232,6 +232,21 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         </div>
       )}
 
+      {/* Owner only: an unpaid order says so at the top, with the way to record a payment made elsewhere. */}
+      {isOwner && canMarkPaid(order) && (
+        <div className="mx-4 sm:mx-6 lg:mx-8">
+          <AdminMarkPaid
+            order={order}
+            onChanged={afterMarkPaid}
+            waiting={
+              order.paymentMethod === DIRECT_PAYMENT_METHOD
+                ? PRIVATE_CODE_MESSAGES.adminWaitingForPayment
+                : OFFLINE_ORDER_MESSAGES.awaitingPayment
+            }
+          />
+        </div>
+      )}
+
       <div className="admin-page-body grid gap-8 lg:grid-cols-3">
         <div className="flex min-h-0 flex-col gap-6 lg:col-span-2">
           {/* Timeline */}
@@ -376,12 +391,6 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
             </button>
           </div>
 
-          {isOwner && canMarkPaid(order) && order.paymentMethod === DIRECT_PAYMENT_METHOD && (
-            <p role="status" className="text-sm font-medium text-gold">
-              {PRIVATE_CODE_MESSAGES.adminWaitingForPayment}
-            </p>
-          )}
-          {isOwner && canMarkPaid(order) && <AdminMarkPaid order={order} onChanged={afterMarkPaid} />}
         </div>
       </div>
     </div>
