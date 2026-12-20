@@ -34,6 +34,30 @@ test.describe("admin (mock mode)", () => {
     await expect(page.getByRole("link", { name: "Dashboard" }).first()).toBeVisible()
   })
 
+  test("the sidebar folds into groups: the current page's group opens, and an opened group stays open", async ({ page }) => {
+    await signInAs(page, "admin")
+    await page.goto("/admin/orders")
+    await expect(page.getByRole("heading", { level: 1, name: "Orders" })).toBeVisible({ timeout: 60_000 })
+    const group = (name: string) => page.getByRole("button", { name, exact: true })
+    await expect(group("Sales")).toHaveAttribute("aria-expanded", "true")
+    await expect(group("Catalog")).toHaveAttribute("aria-expanded", "false")
+    await expect(page.getByRole("link", { name: "Brands" })).toHaveCount(0)
+
+    await group("Catalog").click()
+    await expect(page.getByRole("link", { name: "Brands" })).toBeVisible()
+    await page.reload()
+    await expect(group("Catalog")).toHaveAttribute("aria-expanded", "true", { timeout: 60_000 })
+    await expect(page.getByRole("link", { name: "Brands" })).toBeVisible()
+  })
+
+  test("a sub admin's sidebar has only the groups with their pages", async ({ page }) => {
+    await signInAs(page, "sub_admin")
+    await page.goto("/admin/products")
+    await expect(page.getByRole("heading", { level: 1, name: "Products" })).toBeVisible({ timeout: 60_000 })
+    const nav = page.locator("aside nav")
+    await expect(nav.locator("button[aria-expanded]")).toHaveText(["Sales", "Catalog", "Marketing"])
+  })
+
   test("quick edit changes discount and stock in place, and validates stock", async ({ page }) => {
     await signInAs(page, "admin")
     await page.goto("/admin/products")

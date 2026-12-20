@@ -157,6 +157,10 @@ test.describe("admin codes (mock mode)", () => {
     await signInAs(page, "admin")
     await page.goto("/admin/orders")
     await expect(page.getByRole("heading", { level: 1, name: "Orders" })).toBeVisible({ timeout: 60_000 })
+    // Codes lives in the sidebar's Marketing group, folded while on Orders.
+    const marketing = page.getByRole("button", { name: "Marketing" })
+    await expect(marketing).toHaveAttribute("aria-expanded", "false")
+    await marketing.click()
     await expect(page.getByRole("link", { name: M.pageTitle, exact: true }).first()).toHaveAttribute("href", "/admin/codes")
   })
 })
